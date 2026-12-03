@@ -46,12 +46,21 @@ class PosHost {
     // told it's unknown and sent back to pairing.
     await s.ready;
     try {
-      _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
+      // Port taken by something else? Use the next free one (the QR carries the real port).
+      Object? bindErr;
+      for (var p = port; p <= (port == 0 ? 0 : port + 9) && _server == null; p++) {
+        try {
+          _server = await HttpServer.bind(InternetAddress.anyIPv4, p, shared: true);
+        } catch (e) {
+          bindErr = e;
+        }
+      }
+      if (_server == null) throw bindErr ?? 'no free port';
       _server!.listen(_onRequest, onError: (_) {});
       await _startDiscovery();
       s.addListener(_onStoreChange);
       _revokedSub = s.revokedCaptains.listen(_kick);
-      s.setLinkState(running: true, addresses: await localAddresses());
+      s.setLinkState(running: true, addresses: await localAddresses(), port: boundPort);
       // The device's IP can change after start() (different Wi-Fi, DHCP lease
       // renewal) — keep the pairing screen's address current instead of freezing
       // it at whatever it was when the server first bound.
@@ -59,7 +68,7 @@ class PosHost {
       _addressRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) => _refreshAddresses());
     } catch (e) {
       _server = null;
-      s.setLinkState(running: false, error: 'Could not open port $port: $e');
+      s.setLinkState(running: false, error: 'Could not open ports $port-${port + 9}: $e');
     }
   }
 
@@ -87,7 +96,7 @@ class PosHost {
     if (_server == null) return;
     final addrs = await localAddresses();
     if (_addrKey(addrs) != _addrKey(s.linkAddresses)) {
-      s.setLinkState(running: true, addresses: addrs);
+      s.setLinkState(running: true, addresses: addrs, port: boundPort);
     }
   }
 
@@ -99,7 +108,7 @@ class PosHost {
   Future<void> _startDiscovery() async {
     if (port == 0) return;
     try {
-      final u = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPortFor(port), reuseAddress: true);
+      final u = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPortFor(boundPort), reuseAddress: true);
       _udp = u;
       u.listen((e) {
         if (e != RawSocketEvent.read) return;

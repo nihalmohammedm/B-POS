@@ -743,9 +743,13 @@ class Store extends ChangeNotifier {
   String? linkError;
   List<String> linkAddresses = const [];
 
-  void setLinkState({required bool running, String? error, List<String>? addresses}) {
+  /// The port the link server actually bound (the next free one if the default is taken).
+  int linkPortInUse = linkPort;
+
+  void setLinkState({required bool running, String? error, List<String>? addresses, int? port}) {
     linkRunning = running;
     linkError = error;
+    if (port != null) linkPortInUse = port;
     if (addresses != null) linkAddresses = addresses;
     notifyListeners();
   }

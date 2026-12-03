@@ -178,6 +178,7 @@ class CaptainLink extends ChangeNotifier with WidgetsBindingObserver {
   Future<String?> pair({required List<String> hosts, int port = linkPort, required String secret, required String name}) async {
     _stop();
     String? err;
+    final tried = <String>[];
     for (final h in hosts) {
       try {
         final first = await _open(h, port, {'t': 'pair', 'secret': secret, 'name': name, 'device': _deviceLabel(), 'kind': kind});
@@ -198,12 +199,13 @@ class CaptainLink extends ChangeNotifier with WidgetsBindingObserver {
         _stop();
         return err; // reached the POS and it said no: no point trying other addresses
       } catch (e) {
-        err = "Can't reach the POS. Is the POS app open and on the same Wi-Fi?";
+        tried.add('$h (${_why(e)})');
         _stop();
       }
     }
     _set(LinkState.unpaired);
-    return err;
+    // Name what was tried and why each failed, so "same Wi-Fi?" isn't a guess.
+    return err ?? "Can't reach the POS · tried ${tried.join(', ')} on port $port. Open the POS app and join the same Wi-Fi.";
   }
 
   /// Forget this POS (e.g. moving the phone to another outlet).

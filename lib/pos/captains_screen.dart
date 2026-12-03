@@ -96,8 +96,8 @@ class _CaptainsScreenState extends State<CaptainsScreen> {
               if (s.linkRunning)
                 Text(
                     s.linkAddresses.isEmpty
-                        ? 'Port $linkPort · no network address found · is Wi-Fi on?'
-                        : 'Address ${s.linkAddresses.join(' or ')} · port $linkPort · works without internet',
+                        ? 'Port ${s.linkPortInUse} · no network address found · is Wi-Fi on?'
+                        : 'Address ${s.linkAddresses.join(' or ')} · port ${s.linkPortInUse} · works without internet',
                     style: ts(13, c: C.ink2, h: 1.4))
               else
                 Text(s.linkError ?? 'Starting…', style: ts(13, c: C.redInk, h: 1.4)),
@@ -111,7 +111,7 @@ class _CaptainsScreenState extends State<CaptainsScreen> {
 
   Widget _pairing(Store s, PairingOffer offer) {
     final left = offer.expiresAt.difference(DateTime.now());
-    final qr = PairTarget.encode(s.linkAddresses, linkPort, offer.token, s.outletName);
+    final qr = PairTarget.encode(s.linkAddresses, s.linkPortInUse, offer.token, s.outletName);
     final code = '${offer.code.substring(0, 4)}-${offer.code.substring(4)}';
     return Panel(
       child: Wrap(spacing: 24, runSpacing: 18, crossAxisAlignment: WrapCrossAlignment.center, children: [

@@ -2,7 +2,8 @@
 # app changes on main. The in-app updater reads the latest release.
 #
 # Build number = run number + 100, so it always increases (and stays above the manually built
-# 1.0.1+2). The version name comes from pubspec.yaml; bump that by hand for user-facing releases.
+# 1.0.1+2). The version name is <major>.<minor>.<build>; major/minor are bumped from commit messages
+# (see "Work out version").
 #
 # Required repo secrets (Settings > Secrets and variables > Actions):
 #   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
@@ -33,6 +34,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags, to read commit messages since the last release
 
       - uses: actions/setup-java@v4
         with:
@@ -63,8 +66,32 @@ jobs:
       - name: Work out version
         id: ver
         run: |
-          NAME=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          # Name = <major>.<minor>.<build>. Major/minor continue from the latest release (or
+          # pubspec.yaml if that is higher) and are bumped by the commit messages since it:
+          #   "major" / "breaking" / "type!:"  -> major + 1
+          #   "feat" / "minor"                 -> minor + 1
+          #   anything else (fix, chore, update...) -> only the build number changes
           CODE=$(( ${{ github.run_number }} + 100 ))
+          PUB=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | cut -d. -f1,2)
+          LAST=$(git tag --list 'v*+*' --sort=-creatordate | head -1)
+          if [ -n "$LAST" ]; then
+            PREV=$(echo "${LAST#v}" | cut -d+ -f1 | cut -d. -f1,2)
+            MSGS=$(git log "$LAST"..HEAD --format=%s)
+          else
+            PREV=$PUB
+            MSGS=$(git log -n 20 --format=%s)
+          fi
+          # Use the higher of the last release and pubspec, so a manual bump in pubspec still wins.
+          HIGHEST=$(printf '%s\n%s\n' "$PREV" "$PUB" | sort -t. -k1,1n -k2,2n | tail -1)
+          MAJOR=${HIGHEST%%.*}; MINOR=${HIGHEST##*.}
+          if [ "$HIGHEST" != "$PREV" ]; then
+            : # pubspec was bumped by hand: take it as is, no auto bump on top
+          elif echo "$MSGS" | grep -qiE '(^|[^a-z])(major|breaking)([^a-z]|$)|^[a-z]+(\([^)]*\))?!:'; then
+            MAJOR=$((MAJOR + 1)); MINOR=0
+          elif echo "$MSGS" | grep -qiE '^feat|(^|[^a-z])minor([^a-z]|$)'; then
+            MINOR=$((MINOR + 1))
+          fi
+          NAME="$MAJOR.$MINOR.$CODE"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "tag=v$NAME+$CODE" >> "$GITHUB_OUTPUT"

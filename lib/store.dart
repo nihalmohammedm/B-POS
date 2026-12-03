@@ -813,7 +813,18 @@ class Store extends ChangeNotifier {
   /// Device ids removed from this POS; the link host disconnects them.
   Stream<String> get revokedCaptains => _revoked.stream;
 
+  /// Session hashes of phones removed by hand on this POS. A phone is only told
+  /// to forget its pairing when its session is in here; a POS that merely doesn't
+  /// recognise a session (data loss, restore) never makes a phone unpair itself.
+  final Set<String> _revokedSessions = {};
+
+  bool isRevokedSession(String session) => _revokedSessions.contains(hashToken(session));
+
   void removeCaptain(String id) {
+    for (final d in captainDevices.where((d) => d.id == id)) {
+      _revokedSessions.add(d.sessionHash);
+    }
+    _setSetting('revokedSessions', jsonEncode(_revokedSessions.toList()));
     captainDevices.removeWhere((d) => d.id == id);
     connectedCaptains.remove(id);
     _revoked.add(id);
@@ -830,6 +841,10 @@ class Store extends ChangeNotifier {
       posId = newToken(9);
       await _setSetting('posId', posId);
     }
+    try {
+      final r = await _getSetting('revokedSessions');
+      if (r != null) _revokedSessions.addAll((jsonDecode(r) as List).cast<String>());
+    } catch (_) {}
     try {
       final v = await _getSetting('captainDevices');
       if (v != null) {

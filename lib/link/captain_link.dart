@@ -101,7 +101,7 @@ class PairTarget {
 /// captain action to the POS as a request. Reconnects on its own when the
 /// Wi-Fi drops; while offline the captain sees the last known state but can't
 /// send anything, so nothing is ever "sent" that the kitchen didn't get.
-class CaptainLink extends ChangeNotifier {
+class CaptainLink extends ChangeNotifier with WidgetsBindingObserver {
   final Store store;
   final LinkCreds creds;
 
@@ -135,6 +135,11 @@ class CaptainLink extends ChangeNotifier {
   /// Loads the saved pairing and logs straight back in to the POS: at the saved
   /// address, or wherever the POS now is on this Wi-Fi.
   Future<void> init() async {
+    // Phone woke up / app came back to the front: the socket may be dead and the
+    // retry timers were frozen in the background, so check right away.
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {}
     // Back on Wi-Fi (or on a different network): try right away instead of
     // waiting for the next retry.
     try {
@@ -304,7 +309,8 @@ class CaptainLink extends ChangeNotifier {
     final otherPos = moved || (pos != null && _posId != null && pos != _posId);
     if (reason == 'unknown' || reason == 'revoked') {
       if (otherPos) return _Hello.otherPos;
-      // Our POS no longer knows this phone: pair again.
+      // Only an explicit removal on the POS ('revoked') forgets the pairing; 'unknown' keeps it and retries.
+      if (reason == 'unknown') throw LinkError("The POS doesn't recognise this phone yet");
       await unpair();
       lastError = 'This phone was removed on the POS · pair again';
       notifyListeners();
@@ -324,7 +330,26 @@ class CaptainLink extends ChangeNotifier {
     return _handshake!.future.timeout(const Duration(seconds: 5));
   }
 
+  DateTime _lastRx = DateTime.now();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s != AppLifecycleState.resumed || _session == null || _disposed) return;
+    if (!online) return reconnect();
+    // Looks online, but the connection may have died while asleep: ping it.
+    final sent = DateTime.now();
+    _ch?.sink.add(jsonEncode({'t': 'ping'}));
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      if (_disposed || !online || !_lastRx.isBefore(sent)) return;
+      _stop();
+      lastError = 'Lost the connection to the POS';
+      _set(LinkState.offline);
+      reconnect();
+    });
+  }
+
   void _onMessage(dynamic raw) {
+    _lastRx = DateTime.now();
     final m = jsonDecode(raw as String) as Map<String, dynamic>;
     final hs = _handshake;
     switch (m['t']) {
@@ -401,6 +426,9 @@ class CaptainLink extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _net?.cancel();
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
     _stop();
     super.dispose();
   }

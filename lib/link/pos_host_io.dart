@@ -191,11 +191,17 @@ class PosHost {
         _sendSnapshot(c);
       case 'hello':
         final d = s.captainBySession(m['session'] as String? ?? '');
-        if (d == null) return c.close('unknown'); // removed on the POS, or a different POS
+        if (d == null) {
+          // 'revoked' only when removed by hand here; otherwise 'unknown' (a different POS, or
+          // this one lost its data) and the phone keeps its pairing.
+          return c.close(s.isRevokedSession(m['session'] as String? ?? '') ? 'revoked' : 'unknown');
+        }
         c.device = d;
         s.captainSeen(d, connected: true);
         c.send({'t': 'welcome', 'deviceId': d.id, 'name': d.name, 'outlet': s.outletName, 'pos': s.posId});
         _sendSnapshot(c);
+      case 'ping':
+        c.send({'t': 'pong'});
       case 'cmd':
         final d = c.device;
         final id = m['id'];

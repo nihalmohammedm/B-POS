@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Menu check</title>
+<style>
+  :root { --bg:#eef0f3; --card:#fff; --ink:#111; --muted:#5b6270; --line:#cfd4dc; --blue:#1d4ed8; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* Phone layout first; wider screens are handled at the bottom. */
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  [hidden] { display: none !important; }
+  .top { position: sticky; top: 0; z-index: 2; background: var(--card); border-bottom: 1px solid var(--line); padding: 8px 10px; }
+  .wrap, main { max-width: 760px; margin: 0 auto; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .head span { display: flex; gap: 6px; flex: none; }
+  .head button { min-height: 40px; padding: 4px 10px; font-size: 14px; }
+  h1 { font-size: 17px; margin: 0; min-width: 0; }
+  progress { display: block; width: 100%; height: 8px; margin-top: 6px; accent-color: var(--ok); }
+  input, select, button { font: inherit; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); min-height: 48px; padding: 8px 12px; }
+  button { cursor: pointer; font-weight: 700; touch-action: manipulation; }
+  .primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .bad { color: var(--bad); border-color: var(--bad); }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .filters input, .filters select { width: 100%; min-width: 0; min-height: 44px; }
+  .tabs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .tabs button { min-width: 0; min-height: 44px; padding: 4px; font-size: 13px; }
+  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  main { padding: 4px 10px calc(60px + env(safe-area-inset-bottom)); }
+  h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 14px 0 6px; }
+  h2 button { min-height: 40px; padding: 4px 12px; font-size: 14px; }
+  .item { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 6px; }
+  .item.confirmed, .item.approved { border-left-color: var(--ok); }
+  .item.pending { border-left-color: var(--warn); }
+  .item.rejected { border-left-color: var(--bad); }
+  .info { overflow-wrap: anywhere; }
+  .info b { margin-right: 6px; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .type { font-size: 11px; font-weight: 800; text-transform: uppercase; }
+  .veg { color: var(--ok); } .non_veg { color: var(--bad); } .egg { color: var(--warn); }
+  .diff { background: #fff7ed; border-radius: 8px; padding: 8px; margin-top: 8px; font-size: 14px; overflow-wrap: anywhere; }
+  del { color: var(--bad); } ins { color: var(--ok); text-decoration: none; font-weight: 700; }
+  .btns { display: flex; gap: 8px; margin-top: 8px; }
+  .btns button { flex: 1; }
+  /* The edit form is a bottom sheet on phones. */
+  dialog { border: 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); width: 100%; max-width: 100%; max-height: 92dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  label { display: block; font-weight: 700; font-size: 14px; margin-top: 10px; }
+  label input, label select { display: block; width: 100%; margin-top: 4px; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .actions button { flex: 1; }
+  .err { color: var(--bad); font-weight: 700; margin-top: 8px; }
+  .empty { text-align: center; color: var(--muted); padding: 50px 16px; }
+  #login { max-width: 360px; margin: 10vh auto 0; background: var(--card); padding: 18px; border-radius: 14px; border: 1px solid var(--line); }
+  @media (max-width: 392px) { #login { margin-left: 12px; margin-right: 12px; } }
+  #login button { width: 100%; margin-top: 14px; }
+  @media (min-width: 700px) {
+    .filters { grid-template-columns: 1fr 220px; }
+    .item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .info { flex: 1; min-width: 0; }
+    .btns { margin-top: 0; }
+    .btns button { flex: none; min-width: 100px; }
+    .diff { order: 3; flex-basis: 100%; margin-top: 0; }
+    dialog { width: 440px; margin: auto; border-radius: 14px; }
+  }
+</style>
+</head>
+<body>
+<form id="login" hidden>
+  <h1>Menu check</h1>
+  <label>Email<input id="email" type="email" autocomplete="username" required></label>
+  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Sign in</button>
+  <div class="err" id="loginErr"></div>
+</form>
+
+<div id="app" hidden>
+  <div class="top"><div class="wrap">
+    <div class="head"><h1 id="title">Menu check</h1><span><button id="reload">Reload</button> <button id="signOut">Sign out</button></span></div>
+    <progress id="bar" max="1" value="0"></progress>
+    <div class="sub" id="counts"></div>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search name or code">
+      <select id="cat"></select>
+      <span class="tabs" id="tabs"></span>
+    </div>
+  </div></div>
+  <main id="list"></main>
+</div>
+<dialog id="dlg"></dialog>
+
+<script>
+// The anon key is public by design. Every read and write here goes through the functions in
+// supabase_menu_review.sql, which check the signed-in user's permissions. Link: review.html?o=OUTLETCODE
+const SUPABASE_URL = 'https://v2database.bollgattea.com';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3ODQ0NTc0ODQsImV4cCI6MTg5MzQ1NjAwMCwicm9sZSI6ImFub24iLCJpc3MiOiJzdXBhYmFzZSJ9.WXyhtM_v3dP2_P1BwNmVdEXHwhfQ2fHanofZ3Prn_BQ';
+const OUTLET = new URLSearchParams(location.search).get('o') || 'BOLGATTY';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => n === null || n === undefined ? '—' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const TYPES = { veg: 'Veg', non_veg: 'Non-veg', egg: 'Egg' };
+const TABS = { todo: 'To check', pending: 'For approval', done: 'Done', all: 'All' };
+
+let session = null, data = null, tab = 'todo', busy = false;
+try { session = JSON.parse(sessionStorage.getItem('bpos_review')); } catch {}
+
+function saveSession(s) {
+  session = s && { access: s.access_token, refresh: s.refresh_token };
+  if (session) sessionStorage.setItem('bpos_review', JSON.stringify(session));
+  else sessionStorage.removeItem('bpos_review');
+}
+
+async function token(grant, body) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
+    method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error_description || out.msg || 'Sign-in failed');
+  saveSession(out);
+}
+
+async function rpc(fn, body, retried) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session.access}`,
+               'Content-Type': 'application/json', 'Content-Profile': 'bpos', 'Accept-Profile': 'bpos' },
+    body: JSON.stringify({ p_outlet_code: OUTLET, ...body }) });
+  if (res.status === 401 && !retried) {
+    try { await token('refresh_token', { refresh_token: session.refresh }); }
+    catch { saveSession(null); show(); throw new Error('Signed out. Sign in again.'); }
+    return rpc(fn, body, true);
+  }
+  const out = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(res.status === 404 ? 'Run supabase_menu_review.sql on the database first.' : out?.message || 'Something went wrong. Try again.');
+  return out;
+}
+
+async function load() {
+  try {
+    data = await rpc('menu_review_list', {});
+    $('title').textContent = `${data.outlet} · Menu check`;
+    const picked = $('cat').value;
+    $('cat').innerHTML = '<option value="">All categories</option>' + data.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    $('cat').value = picked;
+    render();
+  } catch (e) { data = null; $('list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// Runs a change, then reloads so the page always shows what the database holds.
+async function act(fn) {
+  if (busy) return;
+  busy = true;
+  try { await fn(); } catch (e) { alert(e.message); }
+  if (session) await load();
+  busy = false;
+}
+
+const state = (it) => { const s = it.review?.status; return s === 'pending' ? 'pending' : s === 'confirmed' || s === 'approved' ? 'done' : 'todo'; };
+const catName = (id) => data.categories.find((c) => c.id === id)?.name ?? 'Uncategorised';
+const prices = (s) => s.variants.length ? s.variants.map((v) => `${esc(v.name)} ${money(v.price)}`).join(' · ') : money(s.base_price);
+
+function diff(a, b) {
+  const rows = [];
+  const row = (label, x, y) => { if (x !== y) rows.push(`${esc(label)}: <del>${esc(x)}</del> → <ins>${esc(y)}</ins>`); };
+  row('Name', a.name, b.name);
+  row('Category', catName(a.category_id), catName(b.category_id));
+  row('Type', TYPES[a.type] ?? '—', TYPES[b.type]);
+  row('Price', money(a.base_price), money(b.base_price));
+  for (const v of b.variants) row(v.name, money(a.variants.find((x) => x.id === v.id)?.price), money(v.price));
+  return rows.join('<br>');
+}
+
+function render() {
+  if (!data) return;
+  const n = { todo: 0, pending: 0, done: 0, all: data.items.length };
+  data.items.forEach((it) => n[state(it)]++);
+  $('bar').max = n.all || 1; $('bar').value = n.done;
+  $('counts').textContent = `${n.done} of ${n.all} checked · ${n.pending} waiting for approval`;
+  $('tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v} (${n[k]})</button>`).join(' ');
+
+  const q = $('q').value.trim().toLowerCase(), cat = $('cat').value;
+  const shown = data.items.filter((it) => (tab === 'all' || state(it) === tab) && (!cat || it.now.category_id === cat) &&
+    (!q || `${it.code ?? ''} ${it.now.name}`.toLowerCase().includes(q)));
+  const groups = [...data.categories, { id: null, name: 'Uncategorised' }];
+  const known = new Set(data.categories.map((c) => c.id));
+
+  $('list').innerHTML = groups.map((c) => {
+    const items = shown.filter((it) => c.id === null ? !known.has(it.now.category_id) : it.now.category_id === c.id);
+    if (!items.length) return '';
+    const todo = items.filter((it) => state(it) === 'todo');
+    return `<h2><span>${esc(c.name)}</span>${todo.length > 1 ? `<button class="ok" data-all="${todo.map((it) => esc(it.id)).join(',')}">Confirm all ${todo.length}</button>` : ''}</h2>` +
+      items.map(card).join('');
+  }).join('') || '<div class="empty">Nothing here.</div>';
+}
+
+function card(it) {
+  const r = it.review, s = state(it), now = it.now, status = r?.status ?? '';
+  let extra = '';
+  if (status === 'pending') extra = `<div class="diff">${diff(r.before, r.proposed)}<div class="sub">Proposed by ${esc(r.by ?? 'staff')}${r.note ? ' · ' + esc(r.note) : ''}</div></div>`;
+  if (status === 'rejected') extra = `<div class="diff">Change rejected${r.reject_reason ? ': ' + esc(r.reject_reason) : ''}</div>`;
+  const buttons = [];
+  if (s === 'pending' && data.can_approve) buttons.push(`<button class="ok" data-ok="${esc(it.id)}">Approve</button>`, `<button class="bad" data-no="${esc(it.id)}">Reject</button>`);
+  if (s === 'todo') buttons.push(`<button class="ok" data-confirm="${esc(it.id)}">Confirm</button>`);
+  buttons.push(`<button data-edit="${esc(it.id)}">${s === 'pending' ? 'Edit again' : 'Change'}</button>`);
+  return `<div class="item ${esc(status)}"><div class="info"><b>${esc(it.code)}</b>${esc(now.name)} <span class="type ${esc(now.type)}">${TYPES[now.type] ?? ''}</span><div class="sub">${prices(now)}</div></div>${extra}<div class="btns">${buttons.join('')}</div></div>`;
+}
+
+function edit(it) {
+  const v = it.review?.status === 'pending' ? it.review.proposed : it.now;
+  const opts = (list, sel) => list.map(([val, label]) => `<option value="${esc(val)}" ${val === sel ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  const price = (id, label, val) => `<label>${esc(label)}<input ${id} type="number" min="0" step="0.01" required value="${esc(val)}"></label>`;
+  $('dlg').innerHTML = `<form id="f"><h1>${esc(it.code)} ${esc(it.now.name)}</h1>
+    <label>Name<input name="name" maxlength="120" required value="${esc(v.name)}"></label>
+    <label>Category<select name="cat">${opts(data.categories.map((c) => [c.id, c.name]), v.category_id)}</select></label>
+    <label>Type<select name="type">${opts(Object.entries(TYPES), v.type)}</select></label>
+    ${v.variants.length ? v.variants.map((x) => price(`data-var="${esc(x.id)}"`, x.name + ' price (₹)', x.price)).join('')
+      : v.base_price === null ? '' : price('name="base"', 'Price (₹)', v.base_price)}
+    <label>Note for the approver (optional)<input name="note" maxlength="300"></label>
+    <div class="err" id="fErr"></div>
+    <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary">Send for approval</button></div></form>`;
+  $('dlg').showModal();
+  $('cancel').onclick = () => $('dlg').close();
+  $('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const proposed = { name: f.elements.name.value, category_id: f.elements.cat.value, type: f.elements.type.value,
+      base_price: f.elements.base ? Number(f.elements.base.value) : v.base_price,
+      variants: [...f.querySelectorAll('[data-var]')].map((i) => ({ id: i.dataset.var, price: Number(i.value) })) };
+    try {
+      await rpc('menu_review_submit', { p_product_id: it.id, p_seen: it.now, p_proposed: proposed, p_note: f.elements.note.value });
+      $('dlg').close();
+      await load();
+    } catch (err) { $('fErr').textContent = err.message; }
+  };
+}
+
+$('list').onclick = (e) => {
+  const d = e.target.closest('button')?.dataset;
+  if (!d) return;
+  const find = (id) => data.items.find((it) => it.id === id);
+  if (d.edit) return edit(find(d.edit));
+  if (d.confirm) return act(() => rpc('menu_review_confirm', { p_product_ids: [d.confirm] }));
+  if (d.all) {
+    const ids = d.all.split(',');
+    if (confirm(`Mark ${ids.length} items as correct?`)) act(() => rpc('menu_review_confirm', { p_product_ids: ids }));
+    return;
+  }
+  const id = d.ok || d.no;
+  if (!id) return;
+  const reason = d.no ? prompt('Reason for rejecting (optional)') : null;
+  if (d.no && reason === null) return;
+  act(() => rpc('menu_review_decide', { p_product_id: id, p_seen_proposed: find(id).review.proposed, p_approve: !!d.ok, p_reason: reason }));
+};
+$('tabs').onclick = (e) => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } };
+$('q').oninput = render;
+$('cat').onchange = render;
+$('reload').onclick = load;
+$('signOut').onclick = () => { saveSession(null); data = null; $('list').innerHTML = ''; show(); };
+$('login').onsubmit = async (e) => {
+  e.preventDefault();
+  $('loginErr').textContent = '';
+  try {
+    await token('password', { email: $('email').value.trim(), password: $('password').value });
+    $('password').value = '';
+    show();
+  } catch (err) { $('loginErr').textContent = err.message; }
+};
+
+function show() {
+  $('login').hidden = !!session;
+  $('app').hidden = !session;
+  if (session) load();
+}
+show();
+</script>
+</body>
+</html>

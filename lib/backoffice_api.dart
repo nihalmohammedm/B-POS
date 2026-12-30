@@ -50,6 +50,20 @@ class BackofficeApi {
     return jsonDecode(res.body) as List<dynamic>;
   }
 
+  /// [_get] for `column in (ids)`, in batches: a whole menu's ids in one URL is rejected by the
+  /// server (414 URI too long). Rows keep their `order` within a batch, so all rows of one id stay sorted.
+  Future<List<dynamic>> _getIn(String path, Map<String, String> qp, String column, Iterable<String> ids) async {
+    final all = ids.toList();
+    final batches = [
+      for (var i = 0; i < all.length; i += _idsPerRequest)
+        all.sublist(i, i + _idsPerRequest > all.length ? all.length : i + _idsPerRequest),
+    ];
+    final rows = await Future.wait([for (final b in batches) _get(path, {...qp, column: 'in.(${b.join(',')})'})]);
+    return [for (final r in rows) ...r];
+  }
+
+  static const _idsPerRequest = 100;
+
   /// Pulls the active menu for one outlet: categories, products, their variants and modifiers
   /// (product- and variant-level modifier groups are flattened into a single add-on list per item).
   Future<BackofficeMenu> fetchMenu({required String outletCode}) async {
@@ -150,21 +164,19 @@ class BackofficeApi {
     });
     if (products.isEmpty) return BackofficeMenu(categoryNames, [], outlet, tables, kotGroups, subCatsByParent);
     final productIds = [for (final p in products) p['id'] as String];
-    final idsIn = 'in.(${productIds.join(',')})';
 
-    final variants = await _get('product_variants', {
+    final variants = await _getIn('product_variants', {
       'select': '*',
-      'product_id': idsIn,
       'is_active': 'eq.true',
       'order': 'display_order.asc',
-    });
+    }, 'product_id', productIds);
     final variantsByProduct = <String, List<dynamic>>{};
     for (final v in variants) {
       variantsByProduct.putIfAbsent(v['product_id'] as String, () => []).add(v);
     }
 
     // One group per product; a product mapped to several keeps the first by group order.
-    final pkg = await _get('product_kot_groups', {'select': 'product_id,kot_group_id', 'product_id': idsIn});
+    final pkg = await _getIn('product_kot_groups', {'select': 'product_id,kot_group_id'}, 'product_id', productIds);
     final groupOrder = {for (final g in kotGroups) g.id: g.order};
     final groupByProduct = <String, String>{};
     for (final r in pkg) {
@@ -174,11 +186,9 @@ class BackofficeApi {
       if (cur == null || (groupOrder[gid] ?? 0) < (groupOrder[cur] ?? 0)) groupByProduct[pid] = gid;
     }
 
-    final pmg = await _get('product_modifier_groups', {'select': '*', 'product_id': idsIn});
+    final pmg = await _getIn('product_modifier_groups', {'select': '*'}, 'product_id', productIds);
     final variantIds = [for (final v in variants) v['id'] as String];
-    final vmg = variantIds.isEmpty
-        ? const <dynamic>[]
-        : await _get('variant_modifier_groups', {'select': '*', 'variant_id': 'in.(${variantIds.join(',')})'});
+    final vmg = await _getIn('variant_modifier_groups', {'select': '*'}, 'variant_id', variantIds);
 
     final groupIds = {
       for (final r in pmg) r['modifier_group_id'] as String,
@@ -209,12 +219,11 @@ class BackofficeApi {
     final sharedIds = {for (final g in sharedGroupRows) g['id'] as String};
     final modGroupIds = {...groupIds, ...sharedIds};
     if (modGroupIds.isNotEmpty) {
-      final mods = await _get('modifiers', {
+      final mods = await _getIn('modifiers', {
         'select': '*',
-        'modifier_group_id': 'in.(${modGroupIds.join(',')})',
         'is_active': 'eq.true',
         'order': 'display_order.asc',
-      });
+      }, 'modifier_group_id', modGroupIds);
       for (final m in mods) {
         modsByGroup.putIfAbsent(m['modifier_group_id'] as String, () => []).add(m);
       }

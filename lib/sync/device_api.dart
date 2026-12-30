@@ -86,6 +86,43 @@ class DeviceApi {
     return (r as Map)['active'] != false;
   }
 
+  /// Signs this device in as the outlet's POS. A different active POS makes this return the
+  /// other device's details (and changes nothing) unless [force]; then that device is retired.
+  Future<PosClaim> claim({
+    required String outletCode,
+    required String deviceCode,
+    required String name,
+    String? appVersion,
+    String? platform,
+    String? model,
+    String? osVersion,
+    String? userName,
+    bool force = false,
+  }) async {
+    final r = await _rpc('claim_pos_device', {
+      'p_outlet_code': outletCode,
+      'p_device_code': deviceCode,
+      'p_device_name': name,
+      'p_app_version': appVersion,
+      'p_platform': platform,
+      'p_model': model,
+      'p_os_version': osVersion,
+      'p_user_name': userName,
+      'p_force': force,
+    }) as Map;
+    if (r['status'] == 'conflict') return PosClaim.conflict(PosHolder.fromJson((r['current'] as Map).cast<String, dynamic>()));
+    return PosClaim.ok(tookOver: r['took_over'] == true, hasHandover: r['has_handover'] == true);
+  }
+
+  Future<void> saveHandover(String outletCode, String deviceCode, Map<String, dynamic> snapshot) =>
+      _rpc('save_pos_handover', {'p_outlet_code': outletCode, 'p_device_code': deviceCode, 'p_snapshot': snapshot});
+
+  /// The outlet's latest handover snapshot, or null when none was ever uploaded.
+  Future<Map<String, dynamic>?> getHandover(String outletCode, String deviceCode) async {
+    final r = await _rpc('get_pos_handover', {'p_outlet_code': outletCode, 'p_device_code': deviceCode});
+    return r == null ? null : (r as Map).cast<String, dynamic>();
+  }
+
   Future<List<PosDeviceInfo>> list(String outletId) async {
     final uri = Uri.parse('$_root/rest/v1/pos_devices').replace(queryParameters: {
       'select': 'id,device_code,device_name,is_primary,is_active,last_seen_at,last_sync_at,app_version,platform',
@@ -100,4 +137,29 @@ class DeviceApi {
 
   Future<void> remove(String id) => _rpc('remove_pos_device', {'p_device_id': id});
   Future<void> setPrimary(String id) => _rpc('set_primary_pos_device', {'p_device_id': id});
+}
+
+/// The device currently holding the outlet's POS, shown when another device wants it.
+class PosHolder {
+  final String name;
+  final String? platform, model, osVersion, appVersion, user;
+  final DateTime? lastSeen, lastLogin;
+  const PosHolder(this.name, {this.platform, this.model, this.osVersion, this.appVersion, this.user, this.lastSeen, this.lastLogin});
+
+  factory PosHolder.fromJson(Map<String, dynamic> j) => PosHolder(j['name'] as String? ?? 'Main POS',
+      platform: j['platform'] as String?,
+      model: j['model'] as String?,
+      osVersion: j['os_version'] as String?,
+      appVersion: j['app_version'] as String?,
+      user: j['user'] as String?,
+      lastSeen: DateTime.tryParse(j['last_seen_at'] as String? ?? '')?.toLocal(),
+      lastLogin: DateTime.tryParse(j['last_login_at'] as String? ?? '')?.toLocal());
+}
+
+class PosClaim {
+  final PosHolder? conflict;
+  final bool tookOver, hasHandover;
+  const PosClaim._(this.conflict, this.tookOver, this.hasHandover);
+  factory PosClaim.conflict(PosHolder h) => PosClaim._(h, false, false);
+  factory PosClaim.ok({required bool tookOver, required bool hasHandover}) => PosClaim._(null, tookOver, hasHandover);
 }

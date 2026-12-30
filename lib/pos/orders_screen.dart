@@ -9,6 +9,7 @@ import '../widgets/receipt.dart';
 import 'dialogs.dart';
 import 'item_amend.dart';
 import 'payment.dart';
+import 'price_edit.dart';
 
 class OrdersScreen extends StatefulWidget {
   final void Function(Order) onAddItems;
@@ -308,6 +309,8 @@ class OrderDetail extends StatelessWidget {
                       printBillFlow(context, o);
                     case 'settle_no_print':
                       settleFlow(context, o, print: false);
+                    case 'prices':
+                      editPricesFlow(context, o);
                     case 'reopen':
                       reopenFlow(context, o);
                     case 'hold':
@@ -322,6 +325,8 @@ class OrderDetail extends StatelessWidget {
                   if (!o.billed && o.type != OrderType.delivery) const PopupMenuItem(value: 'add', child: Text('Add items')),
                   if (kot != null) const PopupMenuItem(value: 'kot', child: Text('Reprint KOT')),
                   const PopupMenuItem(value: 'bill', child: Text('Print bill')),
+                  if (!o.billed && !o.isPaid && s.can('discount.apply') && o.liveLines.isNotEmpty)
+                    const PopupMenuItem(value: 'prices', child: Text('Change item prices')),
                   if (_isSettleStage(o, st)) const PopupMenuItem(value: 'settle_no_print', child: Text('Settle without printing')),
                   if (o.billed && !o.isPaid && !o.held) const PopupMenuItem(value: 'reopen', child: Text('Reopen bill')),
                   if (o.type == OrderType.dineIn && !o.isPaid && !o.held) const PopupMenuItem(value: 'hold', child: Text('Hold bill')),

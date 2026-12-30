@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/keys.dart';
 import '../widgets/receipt.dart';
 import 'comp_refund.dart';
+import 'price_edit.dart';
 
 String _num(double v) =>
     v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
@@ -47,7 +48,8 @@ Future<List<Payment>?> showPaymentDialog(BuildContext context,
         String? currentDiscountReason,
         ValueChanged<String>? onComplimentary,
         ValueChanged<(double, String)>? onDiscount,
-        VoidCallback? onRemoveDiscount}) =>
+        VoidCallback? onRemoveDiscount,
+        VoidCallback? onEditPrices}) =>
     showDialog<List<Payment>>(
         context: context,
         barrierColor: const Color(0x59141414),
@@ -60,7 +62,8 @@ Future<List<Payment>?> showPaymentDialog(BuildContext context,
             currentDiscountReason: currentDiscountReason,
             onComplimentary: onComplimentary,
             onDiscount: onDiscount,
-            onRemoveDiscount: onRemoveDiscount));
+            onRemoveDiscount: onRemoveDiscount,
+            onEditPrices: onEditPrices));
 
 class _PayDialog extends StatefulWidget {
   final String title, subtitle;
@@ -69,6 +72,7 @@ class _PayDialog extends StatefulWidget {
   final ValueChanged<String>? onComplimentary;
   final ValueChanged<(double, String)>? onDiscount;
   final VoidCallback? onRemoveDiscount;
+  final VoidCallback? onEditPrices;
   const _PayDialog(
       {required this.title,
       required this.subtitle,
@@ -78,7 +82,8 @@ class _PayDialog extends StatefulWidget {
       this.currentDiscountReason,
       this.onComplimentary,
       this.onDiscount,
-      this.onRemoveDiscount});
+      this.onRemoveDiscount,
+      this.onEditPrices});
   @override
   State<_PayDialog> createState() => _PayDialogState();
 }
@@ -307,6 +312,16 @@ class _PayDialogState extends State<_PayDialog> {
                   icon: const Icon(Icons.sell_outlined, size: 18),
                   label: const Text('Add discount'),
                 ),
+        if (widget.onEditPrices != null &&
+            StoreScope.of(context).can('discount.apply'))
+          TextButton.icon(
+            onPressed: () {
+              widget.onEditPrices!();
+              Navigator.pop(context);
+            },
+            icon: const Icon(Icons.price_change_outlined, size: 18),
+            label: const Text('Change item prices'),
+          ),
       ]),
     );
   }
@@ -680,6 +695,7 @@ Future<void> settleFlow(BuildContext context, Order o,
     String? complimentaryReason;
     (double, String)? discountResult;
     var removeDiscount = false;
+    var editPrices = false;
     pays = await showPaymentDialog(context,
         title: 'Settle payment · $label',
         subtitle:
@@ -692,7 +708,8 @@ Future<void> settleFlow(BuildContext context, Order o,
         currentDiscountReason: o.discountReason,
         onComplimentary: (r) => complimentaryReason = r,
         onDiscount: (r) => discountResult = r,
-        onRemoveDiscount: () => removeDiscount = true);
+        onRemoveDiscount: () => removeDiscount = true,
+        onEditPrices: o.billed ? null : () => editPrices = true);
     if (complimentaryReason != null) {
       if (!context.mounted) return;
       s.assignBillNo(o);
@@ -710,6 +727,12 @@ Future<void> settleFlow(BuildContext context, Order o,
       s.setDiscount(o, amount: discountResult!.$1, reason: discountResult!.$2);
       return settleFlow(context, o,
           print: print); // reopen with the new, lower total
+    }
+    if (editPrices) {
+      if (!context.mounted) return;
+      await editPricesFlow(context, o);
+      if (!context.mounted) return;
+      return settleFlow(context, o, print: print); // reopen with the new total
     }
     if (removeDiscount) {
       if (!context.mounted) return;

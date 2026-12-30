@@ -186,6 +186,29 @@ class MenuItem {
     this.addonGroupIds = const {},
   });
 
+  /// This item with a new base [price] and [variants] (everything else unchanged).
+  MenuItem withPrice(double price, List<Variant> variants) => MenuItem(
+        id: id,
+        code: code,
+        cat: cat,
+        name: name,
+        price: price,
+        subCat: subCat,
+        veg: veg,
+        desc: desc,
+        bestseller: bestseller,
+        variants: variants,
+        addons: addons,
+        kitchenNotes: kitchenNotes,
+        kotGroup: kotGroup,
+        foodType: foodType,
+        isMrp: isMrp,
+        openPrice: openPrice,
+        dailyPrice: dailyPrice,
+        meals: meals,
+        addonGroupIds: addonGroupIds,
+      );
+
   /// This item with a different add-on list and shared-group set (everything else unchanged).
   MenuItem withAddons(List<Addon> addons, Set<String> groupIds) => MenuItem(
         id: id,
@@ -320,7 +343,8 @@ class OrderLine {
   final String? kotGroup;
   /// The per-unit price at the moment this line was created — captured once, never
   /// recomputed from [item], so a later menu price change can't reprice a past order.
-  final double unitPrice;
+  /// Editable only through Store.changeLinePrices (price changed while billing).
+  double unitPrice;
 
   OrderLine({
     required this.item,
@@ -653,6 +677,8 @@ class Order {
   static bool outletGst = true;
   bool gstEnabled = Order.outletGst;
   String? discountReason;
+  /// Audit trail of item prices changed while billing: what, from/to, who, when.
+  final List<String> priceChanges = [];
   /// Takeaway parcel charge per non-MRP item, frozen on the order. 0 for delivery/dine-in and for
   /// orders saved before the charge existed, so history never changes.
   double parcelRate = 0;
@@ -750,6 +776,7 @@ class Order {
         'discountAmount': discountAmount,
         'gstEnabled': gstEnabled,
         'discountReason': discountReason,
+        'priceChanges': priceChanges,
         'parcelRate': parcelRate,
         'parcelOverride': parcelOverride,
         'parcelPerItem': parcelPerItem,
@@ -785,6 +812,7 @@ class Order {
       ..discountAmount = (j['discountAmount'] as num?)?.toDouble() ?? 0
       ..gstEnabled = j['gstEnabled'] as bool? ?? true
       ..discountReason = j['discountReason'] as String?
+      ..priceChanges.addAll((j['priceChanges'] as List?)?.cast<String>() ?? const [])
       ..parcelRate = (j['parcelRate'] as num?)?.toDouble() ?? 0
       ..parcelOverride = (j['parcelOverride'] as num?)?.toDouble()
       ..parcelPerItem = j['parcelPerItem'] as bool? ?? false;

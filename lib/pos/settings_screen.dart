@@ -247,7 +247,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Sec.kot => [_kotGroupsPanel(s)],
       _Sec.layout => [_printLayoutPanel(s)],
       _Sec.payQr => [const PaymentQrPanel()],
-      _Sec.gst => [_gstPanel(s)],
+      _Sec.gst => [_gstPanel(s), const SizedBox(height: 16), _pricePanel(s)],
       _Sec.web => [_webPanel(s)],
       _Sec.about => [const UpdatePanel()],
     };
@@ -579,6 +579,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Btn.outline('Open',
             icon: Icons.chevron_right,
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TodaysPricesScreen()))),
+      ]),
+    );
+  }
+
+  Widget _pricePanel(Store s) {
+    const opts = [
+      ('ask', 'Ask each time'),
+      ('bill', 'This bill only'),
+      ('today', 'Menu price from today'),
+    ];
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Changing prices while billing', style: ts(17, w: w5)),
+        const SizedBox(height: 4),
+        Text(
+            'When a cashier changes an item\'s price on a bill, should it apply to that bill only, or also become the menu price for every new order from today? Settled bills never change.',
+            style: ts(13, c: C.muted, h: 1.4)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (v, label) in opts)
+            Choice(label, on: s.priceChangeScope == v, height: 44, fontSize: 14, onTap: () => s.setPriceChangeScope(v)),
+        ]),
       ]),
     );
   }

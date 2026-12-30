@@ -117,7 +117,8 @@ class PosHost {
         if (e != RawSocketEvent.read) return;
         final d = u.receive();
         if (d == null || utf8.decode(d.data, allowMalformed: true) != discoveryQuery) return;
-        final reply = {'app': 'bpos', 'pos': s.posId, 'outlet': s.outletName, 'port': boundPort};
+        if (s.deviceRemoved) return; // the POS moved to another device: stay invisible to captains
+        final reply = {'app': 'bpos', 'pos': s.linkPosId, 'outlet': s.outletName, 'port': boundPort};
         u.send(utf8.encode(jsonEncode(reply)), d.address, d.port);
       });
     } catch (_) {}
@@ -138,16 +139,21 @@ class PosHost {
   }
 
   Future<void> _onRequest(HttpRequest r) async {
+    if (s.deviceRemoved) {
+      r.response.statusCode = HttpStatus.serviceUnavailable;
+      await r.response.close();
+      return;
+    }
     if (r.uri.path == '/ping') {
       r.response.headers.contentType = ContentType.json;
-      r.response.write(jsonEncode({'app': 'bpos', 'pos': s.posId, 'outlet': s.outletName}));
+      r.response.write(jsonEncode({'app': 'bpos', 'pos': s.linkPosId, 'outlet': s.outletName}));
       await r.response.close();
       return;
     }
     if (r.uri.path == '/ws' && WebSocketTransformer.isUpgradeRequest(r)) {
       final ws = await WebSocketTransformer.upgrade(r);
       ws.pingInterval = const Duration(seconds: 15); // notices a phone that walked out of range
-      final c = _Client(ws, r.connectionInfo?.remoteAddress.address ?? '?', s.posId);
+      final c = _Client(ws, r.connectionInfo?.remoteAddress.address ?? '?', s.linkPosId);
       _clients.add(c);
       ws.listen((m) => _onMessage(c, m), onDone: () => _drop(c), onError: (_) => _drop(c), cancelOnError: true);
       return;
@@ -191,6 +197,12 @@ class PosHost {
   void _onStoreChange() {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 150), () {
+      if (s.deviceRemoved) {
+        for (final c in [..._clients]) {
+          c.close('moved');
+        }
+        return;
+      }
       if (_clients.every((c) => c.device == null)) return;
       final snap = jsonEncode({'t': 'snapshot', 'data': s.linkSnapshot()});
       for (final c in _clients) {
@@ -218,7 +230,7 @@ class PosHost {
         final (d, session) = s.registerCaptain(name, '${m['device'] ?? ''} · ${c.address}', kind: kind);
         c.device = d;
         s.captainSeen(d, connected: true);
-        c.send({'t': 'paired', 'session': session, 'deviceId': d.id, 'name': d.name, 'outlet': s.outletName, 'pos': s.posId});
+        c.send({'t': 'paired', 'session': session, 'deviceId': d.id, 'name': d.name, 'outlet': s.outletName, 'pos': s.linkPosId});
         _sendSnapshot(c);
       case 'hello':
         final d = s.captainBySession(m['session'] as String? ?? '');
@@ -229,7 +241,7 @@ class PosHost {
         }
         c.device = d;
         s.captainSeen(d, connected: true);
-        c.send({'t': 'welcome', 'deviceId': d.id, 'name': d.name, 'outlet': s.outletName, 'pos': s.posId});
+        c.send({'t': 'welcome', 'deviceId': d.id, 'name': d.name, 'outlet': s.outletName, 'pos': s.linkPosId});
         _sendSnapshot(c);
       case 'ping':
         c.send({'t': 'pong'});

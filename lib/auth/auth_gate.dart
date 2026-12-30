@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import 'login_screen.dart';
 import 'outlet_picker.dart';
 import 'pin_screen.dart';
+import 'pos_takeover.dart';
 import 'profile_store.dart';
 import 'supabase_auth_api.dart';
 
@@ -391,7 +392,10 @@ class _AuthGateState extends State<AuthGate> {
         );
 
       case _Stage.authenticated:
-        return PosShell(onSignOut: _signOut);
+        return PosTakeoverGate(
+          onSignOut: () => _signOut(forget: false),
+          child: PosShell(onSignOut: _signOut),
+        );
     }
   }
 }

@@ -144,6 +144,7 @@ class Store extends ChangeNotifier {
     // Tills set up before the outlet picker existed already belong to their outlet.
     outletBound = savedOutlet != null || await _getSetting('lastMenuSync') != null;
     webMenuBaseUrl = await _getSetting('webMenuBaseUrl') ?? webMenuBaseUrl;
+    priceChangeScope = await _getSetting('priceChangeScope') ?? priceChangeScope;
     outletName = await _getSetting('outletName') ?? outletName;
     outletAddress = await _getSetting('outletAddress') ?? outletAddress;
     outletPhone = await _getSetting('outletPhone') ?? outletPhone;
@@ -845,6 +846,7 @@ class Store extends ChangeNotifier {
       posId = newToken(9);
       await _setSetting('posId', posId);
     }
+    linkPosId = await _getSetting('linkPosId') ?? posId;
     try {
       final r = await _getSetting('revokedSessions');
       if (r != null) _revokedSessions.addAll((jsonDecode(r) as List).cast<String>());
@@ -1016,28 +1018,204 @@ class Store extends ChangeNotifier {
     if (mirror || api == null || !isOnline || _beating || posId.isEmpty || backofficeOutletCode.isEmpty) return;
     _beating = true;
     try {
-      String? version;
-      try {
-        if (!kIsWeb) version = (await Updater.appInfo()).versionName;
-      } catch (_) {}
+      // First contact this run: sign in as the outlet's POS. Another active POS stops us here
+      // until someone confirms the takeover (see PosTakeoverGate).
+      if (!posClaimed && takeoverFrom == null) await _claim(api, force: false);
+      if (!posClaimed) return;
       final active = await api.register(
           outletCode: backofficeOutletCode,
           deviceCode: posId,
           name: deviceName,
-          appVersion: version,
+          appVersion: await _appVersion(),
           platform: kIsWeb ? 'web' : Platform.operatingSystem,
           synced: synced);
       heartbeatError = null;
       if (active == deviceRemoved) {
         deviceRemoved = !active;
+        if (deviceRemoved) posClaimed = false;
         notifyListeners();
       }
+      if (active) await _uploadHandover(api);
     } catch (e) {
       // Offline or backend unreachable: the next beat retries. Kept so Settings can say why.
       heartbeatError = plainError(e);
     } finally {
       _beating = false;
     }
+  }
+
+  // ---------- one POS per outlet: takeover + handover ----------
+  // Signing in on a device makes it THE POS of the outlet (bpos.claim_pos_device). If another
+  // device holds it, nothing changes until staff confirm on this device; then the other one is
+  // retired and this one downloads the working state the old POS last uploaded (open orders,
+  // KOTs, bills not yet uploaded, captain pairings, counters). The old POS uploads that
+  // snapshot whenever it changes, on each heartbeat. Menu, tables, printers and settings
+  // already live in Supabase.
+
+  /// This device is the outlet's active POS (confirmed by the server this run).
+  bool posClaimed = false;
+
+  /// Set while another device holds the POS and this one is waiting for staff to decide.
+  PosHolder? takeoverFrom;
+  String? takeoverError;
+  bool takeoverBusy = false;
+
+  /// What captains and discovery know this POS as. Starts as [posId]; after a takeover it
+  /// becomes the previous POS's id, so paired captains keep recognising "their" POS.
+  String linkPosId = '';
+
+  String? _appVersionCache;
+  Future<String?> _appVersion() async {
+    if (_appVersionCache != null || kIsWeb) return _appVersionCache;
+    try {
+      _appVersionCache = (await Updater.appInfo()).versionName;
+    } catch (_) {}
+    return _appVersionCache;
+  }
+
+  Future<void> _claim(DeviceApi api, {required bool force}) async {
+    final r = await api.claim(
+        outletCode: backofficeOutletCode,
+        deviceCode: posId,
+        name: deviceName,
+        appVersion: await _appVersion(),
+        platform: kIsWeb ? 'web' : Platform.operatingSystem,
+        model: kIsWeb ? 'browser' : Platform.localHostname,
+        osVersion: kIsWeb ? null : Platform.operatingSystemVersion,
+        userName: sessionFullName,
+        force: force);
+    if (r.conflict != null) {
+      takeoverFrom = r.conflict;
+      posClaimed = false;
+      notifyListeners();
+      return;
+    }
+    posClaimed = true;
+    takeoverFrom = null;
+    deviceRemoved = false;
+    if (r.tookOver || force) await _downloadHandover(api);
+    notifyListeners();
+  }
+
+  /// Runs the claim now (after sign-in). Offline: skipped; the first heartbeat online does it.
+  Future<void> claimPosNow() async {
+    final api = _deviceApi();
+    if (mirror || api == null || !isOnline || backofficeOutletCode.isEmpty || posClaimed) return;
+    try {
+      await _claim(api, force: false);
+    } catch (e) {
+      heartbeatError = plainError(e);
+    }
+  }
+
+  /// Staff confirmed: make this device the POS and pull the old POS's working state.
+  Future<void> takePosHere() async {
+    final api = _deviceApi();
+    if (api == null || !isOnline) {
+      takeoverError = 'Go online to move the POS here';
+      notifyListeners();
+      return;
+    }
+    takeoverBusy = true;
+    takeoverError = null;
+    notifyListeners();
+    try {
+      await _claim(api, force: true);
+    } catch (e) {
+      takeoverError = plainError(e);
+    } finally {
+      takeoverBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Map<String, dynamic> _handoverSnapshot() => {
+        'v': 1,
+        'linkPosId': linkPosId,
+        'orders': [for (final o in orders) o.toJson()],
+        'kots': [for (final k in kots) k.toJson()],
+        // Settled bills Supabase has not received yet; the rest of history is already there.
+        'pendingBills': [
+          for (final o in history)
+            if (billSyncStatus[o.id] != null && billSyncStatus[o.id]!.state != BillSyncState.synced) o.toJson()
+        ],
+        'tables': [for (final t in tables) t.toJson()],
+        'itemOff': itemOff.toList(),
+        'catOff': catOff.toList(),
+        'stock': stock,
+        'seq': {'order': _orderSeq, 'kot': _kotSeq, 'bill': _billSeq, 'ta': _taSeq},
+        'captainDevices': [for (final d in captainDevices) d.toJson()],
+        'revokedSessions': _revokedSessions.toList(),
+        'priceChangeScope': priceChangeScope,
+      };
+
+  String? _lastHandover;
+
+  Future<void> _uploadHandover(DeviceApi api) async {
+    final snap = _handoverSnapshot();
+    final enc = jsonEncode(snap);
+    if (enc == _lastHandover) return;
+    await api.saveHandover(backofficeOutletCode, posId, snap);
+    _lastHandover = enc;
+  }
+
+  Future<void> _downloadHandover(DeviceApi api) async {
+    final r = await api.getHandover(backofficeOutletCode, posId);
+    final snap = r?['snapshot'];
+    if (snap is Map<String, dynamic>) await _applyHandover(snap);
+  }
+
+  Future<void> _applyHandover(Map<String, dynamic> j) async {
+    List<Map<String, dynamic>> list(String k) => ((j[k] as List?) ?? const []).cast<Map<String, dynamic>>();
+    orders
+      ..clear()
+      ..addAll(list('orders').map(Order.fromJson));
+    kots
+      ..clear()
+      ..addAll(list('kots').map(Kot.fromJson));
+    _relinkKotLines();
+    final tbl = list('tables');
+    if (tbl.isNotEmpty) {
+      tables
+        ..clear()
+        ..addAll(tbl.map(TableModel.fromJson));
+    }
+    for (final raw in list('pendingBills')) {
+      final o = Order.fromJson(raw);
+      if (history.every((h) => h.id != o.id)) history.add(o);
+      await _setBillSyncStatus(o.id, 'pending', 0, null);
+    }
+    itemOff
+      ..clear()
+      ..addAll(((j['itemOff'] as List?) ?? const []).cast<String>());
+    catOff
+      ..clear()
+      ..addAll(((j['catOff'] as List?) ?? const []).cast<String>());
+    stock
+      ..clear()
+      ..addAll(((j['stock'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as num).toInt())));
+    final seq = (j['seq'] as Map?)?.cast<String, dynamic>() ?? const {};
+    _orderSeq = math.max(_orderSeq, (seq['order'] as num?)?.toInt() ?? 0);
+    _kotSeq = math.max(_kotSeq, (seq['kot'] as num?)?.toInt() ?? 0);
+    _billSeq = math.max(_billSeq, (seq['bill'] as num?)?.toInt() ?? 0);
+    _taSeq = math.max(_taSeq, (seq['ta'] as num?)?.toInt() ?? 0);
+    captainDevices
+      ..clear()
+      ..addAll(list('captainDevices').map(CaptainDevice.fromJson));
+    _revokedSessions
+      ..clear()
+      ..addAll(((j['revokedSessions'] as List?) ?? const []).cast<String>());
+    final link = j['linkPosId'] as String?;
+    if (link != null && link.isNotEmpty) {
+      linkPosId = link;
+      await _setSetting('linkPosId', link);
+    }
+    priceChangeScope = j['priceChangeScope'] as String? ?? priceChangeScope;
+    await _setSetting('priceChangeScope', priceChangeScope);
+    await _setSetting('revokedSessions', jsonEncode(_revokedSessions.toList()));
+    await _saveCaptains();
+    await _saveOperational();
+    _lastHandover = jsonEncode(_handoverSnapshot());
   }
 
   Future<List<PosDeviceInfo>> fetchPosDevices() async {
@@ -2240,6 +2418,61 @@ class Store extends ChangeNotifier {
     o.discountAmount = amount.clamp(0, o.subtotal);
     o.discountReason = reason;
     notifyListeners();
+  }
+
+  /// What a price changed at billing applies to: 'ask' (ask each time until the cashier
+  /// picks "remember"), 'bill' (this bill only) or 'today' (also the menu price, so every
+  /// new order from now on, plus other open orders not yet billed). Kept on this till.
+  String priceChangeScope = 'ask';
+
+  void setPriceChangeScope(String v) {
+    priceChangeScope = v;
+    _setSetting('priceChangeScope', v);
+    notifyListeners();
+  }
+
+  /// Sets new per-unit prices on lines of [o] before it is billed. With [forToday] the menu
+  /// price changes too, so new orders and other open unbilled orders follow. Returns a short
+  /// message for the cashier. The bill itself always changes; a menu failure (offline, no
+  /// menu.manage) leaves it as "this bill only" and says so. Gate on `can('discount.apply')`.
+  Future<String> changeLinePrices(Order o, List<(OrderLine, double)> edits, {required bool forToday, String by = ''}) async {
+    final at = DateTime.now();
+    final stamp = '${at.day}/${at.month} ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+    final menuFailed = <String>[];
+    var followed = 0;
+    for (final (l, newUnit) in edits) {
+      final addons = l.priced(0).unitPrice; // add-ons ride on top of the base price
+      final was = l.unit;
+      l.unitPrice = newUnit;
+      o.priceChanges.add('${l.item.name}${l.variant == null ? '' : ' (${l.variant})'}: ${was.toStringAsFixed(2)} → ${newUnit.toStringAsFixed(2)}'
+          ' · ${forToday ? 'menu price too' : 'this bill only'}${by.isEmpty ? '' : ' · $by'} · $stamp');
+      if (!forToday) continue;
+      final base = newUnit - addons;
+      final m = menu.where((x) => x.id == l.item.id).firstOrNull;
+      if (m == null || m.openPrice || base < 0) continue;
+      final vs = [for (final v in m.variants) v.name == l.variant ? Variant(v.name, base, kotGroup: v.kotGroup, id: v.id) : v];
+      try {
+        await saveMenuItem(m.withPrice(m.variants.isEmpty ? base : vs.first.price, vs));
+      } catch (e) {
+        menuFailed.add(l.item.name);
+        continue;
+      }
+      for (final x in orders) {
+        if (x == o || x.billed || x.isPaid) continue;
+        for (final xl in x.lines) {
+          if (xl.item.id == l.item.id && xl.variant == l.variant && !m.openPrice) {
+            xl.unitPrice = base + xl.priced(0).unitPrice;
+            followed++;
+          }
+        }
+      }
+    }
+    notifyListeners();
+    final n = edits.length;
+    final head = '$n ${n == 1 ? 'price' : 'prices'} changed';
+    if (!forToday) return '$head · this bill only';
+    if (menuFailed.isNotEmpty) return '$head on this bill · menu not updated for ${menuFailed.join(', ')}';
+    return '$head · menu updated${followed > 0 ? ' · $followed open ${followed == 1 ? 'line' : 'lines'} followed' : ''}';
   }
 
   void clearDiscount(Order o) {

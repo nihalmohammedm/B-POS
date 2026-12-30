@@ -9,7 +9,8 @@ import '../widgets/keys.dart';
 import 'menu_editor_screen.dart' show showMenuItemSheet;
 
 // ---------------- Customise (variants / add-ons) ----------------
-Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderLine? initial}) {
+/// With [editPrice] the price of one unit can be typed over (this line only).
+Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderLine? initial, bool editPrice = false}) {
   final quickNotes = m.kitchenNotes;
   String? variant = initial?.variant ?? (m.variants.isNotEmpty ? m.variants.first.name : null);
   final addons = <String>{...?initial?.addons};
@@ -19,9 +20,33 @@ Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderL
   final typedBase = m.openPrice && initial != null
       ? initial.unitPrice - OrderLine(item: m, variant: initial.variant, addons: initial.addons).priced(0).unitPrice
       : null;
-  OrderLine build() {
+  OrderLine listed() {
     final l = OrderLine(item: m, variant: variant, addons: addons.toList(), qty: qty, note: noteC.text.trim());
     return typedBase == null ? l : l.priced(typedBase);
+  }
+
+  // A price typed over the listed one. Kept while size and add-ons stay the same.
+  double? custom = initial != null && initial.unitPrice != listed().unitPrice ? initial.unitPrice : null;
+  final priceC = TextEditingController(text: _priceText(custom ?? listed().unitPrice));
+  var badPrice = false;
+  void relist() {
+    custom = null;
+    badPrice = false;
+    priceC.text = _priceText(listed().unitPrice);
+  }
+
+  OrderLine build() {
+    final l = listed();
+    if (custom != null) l.unitPrice = custom!;
+    return l;
+  }
+
+  void done(BuildContext ctx) {
+    if (badPrice) {
+      toast(ctx, 'Check the price', error: true);
+      return;
+    }
+    Navigator.pop(ctx, build());
   }
 
   return showPanelDialog<OrderLine>(context,
@@ -37,13 +62,16 @@ Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderL
                 autofocus: true,
                 keys: [
                   for (var i = 0; i < m.variants.length && i < 9; i++)
-                    Hotkey(SingleActivator(digits[i]), () => set(() => variant = m.variants[i].name)),
+                    Hotkey(SingleActivator(digits[i]), () => set(() {
+                        variant = m.variants[i].name;
+                        relist();
+                      })),
                   Hotkey(const CharacterActivator('+'), () => set(() => qty++)),
                   Hotkey(const CharacterActivator('-'), () => set(() => qty = qty > 1 ? qty - 1 : 1)),
-                  Hotkey(const SingleActivator(LogicalKeyboardKey.enter), () => Navigator.pop(ctx, build())),
-                  Hotkey(const SingleActivator(LogicalKeyboardKey.numpadEnter), () => Navigator.pop(ctx, build())),
+                  Hotkey(const SingleActivator(LogicalKeyboardKey.enter), () => done(ctx)),
+                  Hotkey(const SingleActivator(LogicalKeyboardKey.numpadEnter), () => done(ctx)),
                   // Works from inside the kitchen-note box too.
-                  Hotkey(const SingleActivator(LogicalKeyboardKey.enter, control: true), () => Navigator.pop(ctx, build())),
+                  Hotkey(const SingleActivator(LogicalKeyboardKey.enter, control: true), () => done(ctx)),
                 ],
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
               Padding(
@@ -73,7 +101,10 @@ Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderL
                       const SizedBox(height: 10),
                       Wrap(spacing: 10, runSpacing: 10, children: [
                         for (final v in m.variants)
-                          _variantTile(v, v.name == variant, () => set(() => variant = v.name)),
+                          _variantTile(v, v.name == variant, () => set(() {
+                                variant = v.name;
+                                relist();
+                              })),
                       ]),
                       const SizedBox(height: 22),
                     ],
@@ -83,7 +114,10 @@ Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderL
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         for (final a in m.addons)
                           _addonTile(a, addons.contains(a.name),
-                              () => set(() => addons.contains(a.name) ? addons.remove(a.name) : addons.add(a.name))),
+                              () => set(() {
+                                addons.contains(a.name) ? addons.remove(a.name) : addons.add(a.name);
+                                relist();
+                              })),
                       ]),
                       const SizedBox(height: 22),
                     ],
@@ -97,6 +131,13 @@ Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderL
                         controller: noteC,
                         onChanged: (_) => set(() {}),
                         decoration: const InputDecoration(hintText: 'e.g. Extra spicy, sauce on side')),
+                    if (editPrice) ...[
+                      const SizedBox(height: 22),
+                      _priceField(priceC, (v) => set(() {
+                            badPrice = v == null;
+                            custom = v;
+                          }), () => done(ctx)),
+                    ],
                   ]),
                 ),
               ),
@@ -110,7 +151,7 @@ Future<OrderLine?> showCustomizeDialog(BuildContext context, MenuItem m, {OrderL
                     const SizedBox(width: 12),
                     Expanded(
                         child: Btn(m.openPrice && initial == null ? 'Next · enter price' : '${initial != null ? 'Update' : 'Add to order'} · ${inr(line.total)}',
-                            expand: true, height: 54, onTap: () => Navigator.pop(ctx, build()))),
+                            expand: true, height: 54, onTap: () => done(ctx))),
                   ]),
                 ]),
               ),
@@ -163,11 +204,49 @@ Widget _addonTile(Addon a, bool on, VoidCallback onTap) => Material(
       ),
     );
 
+// ---------------- Price of one unit, typed while editing a cart line ----------------
+String _priceText(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+/// [onChanged] gets null while the text isn't a valid price.
+Widget _priceField(TextEditingController c, ValueChanged<double?> onChanged, VoidCallback onSubmit) =>
+    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Price each · this order only', style: ts(14, w: w5)),
+      const SizedBox(height: 8),
+      SizedBox(
+        width: 160,
+        child: TextField(
+          controller: c,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+          onTap: () => c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length),
+          onChanged: (t) => onChanged(double.tryParse(t)),
+          onSubmitted: (_) => onSubmit(),
+          decoration: const InputDecoration(prefixText: '₹ ', isDense: true),
+        ),
+      ),
+    ]);
+
 // ---------------- Edit qty / note for simple items ----------------
-Future<OrderLine?> showNoteDialog(BuildContext context, OrderLine l) {
+Future<OrderLine?> showNoteDialog(BuildContext context, OrderLine l, {bool editPrice = false}) {
   final quickNotes = l.item.kitchenNotes;
   int qty = l.qty;
   final c = TextEditingController(text: l.note);
+  final priceC = TextEditingController(text: _priceText(l.unit));
+  double? price = l.unit; // null while the typed text isn't a valid price
+  void save(BuildContext ctx) {
+    final p = price;
+    if (p == null) {
+      toast(ctx, 'Check the price', error: true);
+      return;
+    }
+    Navigator.pop(
+        ctx,
+        l.copy()
+          ..qty = qty
+          ..note = c.text.trim()
+          ..unitPrice = p);
+  }
+
   return showPanelDialog<OrderLine>(context,
       maxWidth: 440,
       builder: (ctx) => StatefulBuilder(
@@ -177,16 +256,8 @@ Future<OrderLine?> showNoteDialog(BuildContext context, OrderLine l) {
                 Hotkey(const CharacterActivator('+'), () => set(() => qty++)),
                 Hotkey(const CharacterActivator('-'), () => set(() => qty = qty > 1 ? qty - 1 : 1)),
                 // The note box is multi-line, so plain Enter stays a new line there.
-                Hotkey(const SingleActivator(LogicalKeyboardKey.enter, control: true), () => Navigator.pop(
-                    ctx,
-                    l.copy()
-                      ..qty = qty
-                      ..note = c.text.trim())),
-                Hotkey(const SingleActivator(LogicalKeyboardKey.enter), () => Navigator.pop(
-                    ctx,
-                    l.copy()
-                      ..qty = qty
-                      ..note = c.text.trim())),
+                Hotkey(const SingleActivator(LogicalKeyboardKey.enter, control: true), () => save(ctx)),
+                Hotkey(const SingleActivator(LogicalKeyboardKey.enter), () => save(ctx)),
               ],
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
@@ -199,6 +270,10 @@ Future<OrderLine?> showNoteDialog(BuildContext context, OrderLine l) {
                   const SizedBox(height: 8),
                   QtyStepper(value: qty, onDec: qty > 1 ? () => set(() => qty--) : null, onInc: () => set(() => qty++)),
                   const SizedBox(height: 18),
+                  if (editPrice) ...[
+                    _priceField(priceC, (v) => price = v, () => save(ctx)),
+                    const SizedBox(height: 18),
+                  ],
                   Text('Kitchen note', style: ts(14, w: w5)),
                   const SizedBox(height: 8),
                   if (quickNotes.isNotEmpty) ...[
@@ -212,11 +287,7 @@ Future<OrderLine?> showNoteDialog(BuildContext context, OrderLine l) {
                     const SizedBox(width: 10),
                     Btn('Save changes',
                         height: 44,
-                        onTap: () => Navigator.pop(
-                            ctx,
-                            l.copy()
-                              ..qty = qty
-                              ..note = c.text.trim())),
+                        onTap: () => save(ctx)),
                   ]),
                 ]),
               ))));

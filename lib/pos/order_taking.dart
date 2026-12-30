@@ -189,7 +189,11 @@ class _OrderTakingState extends State<OrderTakingScreen> {
   }
 
   Future<void> editLine(OrderLine l) async {
-    final r = l.item.customizable ? await showCustomizeDialog(context, l.item, initial: l) : await showNoteDialog(context, l);
+    // Same gate as changing prices at billing.
+    final editPrice = StoreScope.read(context).can('discount.apply');
+    final r = l.item.customizable
+        ? await showCustomizeDialog(context, l.item, initial: l, editPrice: editPrice)
+        : await showNoteDialog(context, l, editPrice: editPrice);
     if (r != null) {
       setState(() {
         final i = cart.indexOf(l);

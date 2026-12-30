@@ -35,6 +35,9 @@ class _PayRow {
 /// and closes the dialog with no payments, same as Cancel — the caller
 /// settles the order as complimentary instead of handling the (null) return.
 ///
+/// [onNoPrint]: when given, a second "Complete without printing" button calls it
+/// before returning the payments.
+///
 /// [subtotal]/[onDiscount]: when given, the dialog offers "Add discount"
 /// (same gate). Picking a discount calls this and closes the dialog with no
 /// payments too — the caller applies it and reopens the dialog with the new
@@ -49,7 +52,8 @@ Future<List<Payment>?> showPaymentDialog(BuildContext context,
         ValueChanged<String>? onComplimentary,
         ValueChanged<(double, String)>? onDiscount,
         VoidCallback? onRemoveDiscount,
-        VoidCallback? onEditPrices}) =>
+        VoidCallback? onEditPrices,
+        VoidCallback? onNoPrint}) =>
     showDialog<List<Payment>>(
         context: context,
         barrierColor: const Color(0x59141414),
@@ -63,7 +67,8 @@ Future<List<Payment>?> showPaymentDialog(BuildContext context,
             onComplimentary: onComplimentary,
             onDiscount: onDiscount,
             onRemoveDiscount: onRemoveDiscount,
-            onEditPrices: onEditPrices));
+            onEditPrices: onEditPrices,
+            onNoPrint: onNoPrint));
 
 class _PayDialog extends StatefulWidget {
   final String title, subtitle;
@@ -73,6 +78,7 @@ class _PayDialog extends StatefulWidget {
   final ValueChanged<(double, String)>? onDiscount;
   final VoidCallback? onRemoveDiscount;
   final VoidCallback? onEditPrices;
+  final VoidCallback? onNoPrint;
   const _PayDialog(
       {required this.title,
       required this.subtitle,
@@ -83,7 +89,8 @@ class _PayDialog extends StatefulWidget {
       this.onComplimentary,
       this.onDiscount,
       this.onRemoveDiscount,
-      this.onEditPrices});
+      this.onEditPrices,
+      this.onNoPrint});
   @override
   State<_PayDialog> createState() => _PayDialogState();
 }
@@ -228,11 +235,20 @@ class _PayDialogState extends State<_PayDialog> {
                         weight: w6,
                         pad: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 8)),
-                  Btn.outline('Cancel', onTap: () => Navigator.pop(context)),
-                  Btn('Complete · ${inr(widget.total)}',
-                      onTap: ok
-                          ? () => Navigator.pop(context, _payments())
-                          : null),
+                  IntrinsicWidth(child: Btn.outline('Cancel', onTap: () => Navigator.pop(context))),
+                  if (widget.onNoPrint != null)
+                    IntrinsicWidth(child: Btn.outline('Complete without printing',
+                        icon: Icons.print_disabled_outlined,
+                        onTap: ok
+                            ? () {
+                                widget.onNoPrint!();
+                                Navigator.pop(context, _payments());
+                              }
+                            : null)),
+                  IntrinsicWidth(
+                    child: Btn('Complete · ${inr(widget.total)}',
+                        onTap: ok ? () => Navigator.pop(context, _payments()) : null),
+                  ),
                 ],
               ),
             ),
@@ -240,6 +256,16 @@ class _PayDialogState extends State<_PayDialog> {
         ),
       ),
     );
+  }
+
+  /// Picking a method fills in the usual case: exact cash received, or UPI marked received.
+  void _pick(_PayRow r, String method) {
+    r.method = method;
+    if (method == 'Cash') {
+      r.rec.text = _num(r.a);
+    } else {
+      r.upiOk = true;
+    }
   }
 
   Widget _methodBtn(_PayRow r, String m, IconData icon) {
@@ -250,7 +276,7 @@ class _PayDialogState extends State<_PayDialog> {
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => setState(() => r.method = m),
+          onTap: () => setState(() => _pick(r, m)),
           child: Container(
             height: 76,
             decoration: BoxDecoration(
@@ -423,7 +449,7 @@ class _PayDialogState extends State<_PayDialog> {
                 items: const [('Cash', 'Cash'), ('UPI', 'UPI')],
                 value: r.method,
                 onChanged: (v) => setState(() {
-                      r.method = v;
+                      _pick(r, v);
                       active = i;
                     })),
             const Spacer(),
@@ -709,7 +735,9 @@ Future<void> settleFlow(BuildContext context, Order o,
         onComplimentary: (r) => complimentaryReason = r,
         onDiscount: (r) => discountResult = r,
         onRemoveDiscount: () => removeDiscount = true,
-        onEditPrices: o.billed ? null : () => editPrices = true);
+        onEditPrices: o.billed ? null : () => editPrices = true,
+        // Nothing to skip when this settle wouldn't print anyway.
+        onNoPrint: print ? () => print = false : null);
     if (complimentaryReason != null) {
       if (!context.mounted) return;
       s.assignBillNo(o);

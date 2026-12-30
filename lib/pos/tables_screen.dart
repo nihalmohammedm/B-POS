@@ -422,9 +422,8 @@ class _TableDetailsState extends State<TableDetails> {
         Text(
             '${t.floor} · ${t.seats} seats · ${t.free} free${t.reservedFor != null ? ' · Reserved ${t.reservedFor}' : ''}',
             style: ts(14, c: C.muted)),
-        const SizedBox(height: 14),
-        _seatMap(s, t),
-        if (t.parties.isNotEmpty) ...[
+        // One party needs no switcher: its details follow directly.
+        if (t.parties.length > 1) ...[
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (var i = 0; i < t.parties.length; i++) _partyChip(s, t, t.parties[i], i),
@@ -435,34 +434,6 @@ class _TableDetailsState extends State<TableDetails> {
       ]),
     );
   }
-
-  Widget _seatMap(Store s, TableModel t) {
-    final boxes = <Widget>[];
-    for (var i = 0; i < t.parties.length; i++) {
-      final p = t.parties[i];
-      final c = s.partyStateColor(t, p);
-      for (var j = 0; j < p.pax; j++) {
-        boxes.add(_seat(c, p.key, Colors.white));
-      }
-    }
-    for (var j = 0; j < t.free; j++) {
-      boxes.add(_seat(Colors.white, '', C.muted, border: C.faint));
-    }
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: C.soft2, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
-      child: Wrap(spacing: 6, runSpacing: 6, children: boxes),
-    );
-  }
-
-  Widget _seat(Color c, String t, Color fg, {Color? border}) => Container(
-        width: 38,
-        height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-            color: c, borderRadius: BorderRadius.circular(10), border: border == null ? null : Border.all(color: border, width: 1.5)),
-        child: Text(t, style: ts(13, w: w6, c: fg)),
-      );
 
   Widget _partyChip(Store s, TableModel t, Party p, int i) {
     final on = p.key == selKey;
@@ -555,11 +526,9 @@ class _TableDetailsState extends State<TableDetails> {
       ),
       const SizedBox(height: 14),
       Row(children: [
-        RoundIcon(Icons.print_outlined, size: 52, onTap: () => printBillFlow(context, o), tooltip: 'Print bill'),
+        Expanded(child: Btn.outline('Print bill', icon: Icons.print_outlined, expand: true, onTap: () => printBillFlow(context, o))),
         const SizedBox(width: 10),
-        RoundIcon(Icons.print_disabled_outlined, size: 52, onTap: () => settleFlow(context, o, print: false), tooltip: 'Settle without printing'),
-        const SizedBox(width: 10),
-        RoundIcon(Icons.pause_circle_outline, size: 52, onTap: () => holdBillFlow(context, o), tooltip: 'Hold bill · clear the table'),
+        Expanded(child: Btn.outline('Hold bill', icon: Icons.pause_circle_outline, expand: true, onTap: () => holdBillFlow(context, o))),
       ]),
       const SizedBox(height: 10),
       Row(children: [

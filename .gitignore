@@ -50,3 +50,6 @@ app.*.map.json
 # Release signing
 android/key.properties
 *.jks
+
+# Captain web app bundle (built by tool/build_captain_web.sh)
+/assets/captain_web/*.zip

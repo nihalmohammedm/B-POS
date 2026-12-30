@@ -8,6 +8,7 @@ import '../models.dart';
 import '../store.dart';
 import '../widgets/receipt.dart';
 import 'link_models.dart';
+import 'web_assets.dart';
 
 /// The main POS side of the captain link: a small HTTP + WebSocket server on the
 /// restaurant Wi-Fi. Captains pair once, then keep one WebSocket open; the POS
@@ -25,6 +26,7 @@ class PosHost {
   PosHost(this.s, {this.port = linkPort});
 
   HttpServer? _server;
+  WebAssets? _web; // the Captain PWA this POS serves to phones, if bundled
   RawDatagramSocket? _udp;
   final _clients = <_Client>{};
   Timer? _debounce;
@@ -45,6 +47,7 @@ class PosHost {
     // Saved captains must be loaded before one can say hello, or it would be
     // told it's unknown and sent back to pairing.
     await s.ready;
+    _web = await WebAssets.load();
     try {
       // Port taken by something else? Use the next free one (the QR carries the real port).
       Object? bindErr;
@@ -149,7 +152,26 @@ class PosHost {
       ws.listen((m) => _onMessage(c, m), onDone: () => _drop(c), onError: (_) => _drop(c), cancelOnError: true);
       return;
     }
-    r.response.statusCode = HttpStatus.notFound;
+    await _serveWeb(r);
+  }
+
+  /// The Captain PWA: `/` and its files. Everything is same-origin with the /ws link.
+  Future<void> _serveWeb(HttpRequest r) async {
+    final web = _web;
+    final bytes = r.method == 'GET' && web != null ? web.find(r.uri.path) : null;
+    if (bytes == null) {
+      r.response.statusCode = HttpStatus.notFound;
+      r.response.headers.contentType = ContentType.text;
+      r.response.write(web == null ? 'BPOS POS · this build does not include the Captain web app' : 'Not found');
+      await r.response.close();
+      return;
+    }
+    final h = r.response.headers;
+    h.set(HttpHeaders.contentTypeHeader, WebAssets.contentType(r.uri.path));
+    // Always revalidate: after the POS is updated, phones must load the matching Captain build.
+    h.set(HttpHeaders.cacheControlHeader, 'no-cache');
+    r.response.contentLength = bytes.length;
+    r.response.add(bytes);
     await r.response.close();
   }
 

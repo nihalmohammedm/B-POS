@@ -98,6 +98,9 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Build Captain web app (bundled into the POS APK, which serves it to phones)
+        run: tool/build_captain_web.sh
+
       - name: Build APKs
         run: |
           mkdir -p out

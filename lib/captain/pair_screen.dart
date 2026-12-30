@@ -116,8 +116,18 @@ class PairScreen extends StatefulWidget {
 
 class _PairScreenState extends State<PairScreen> {
   final nameC = TextEditingController(), hostC = TextEditingController(), codeC = TextEditingController();
-  bool busy = false, typing = !_canScan;
+  // A browser only allows the camera on https; served by the POS (http) it types the code instead.
+  bool busy = false, typing = !_canScan || (kIsWeb && Uri.base.scheme == 'http');
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened from the POS itself (http://<pos-ip>:<port>/): that address is already known.
+    if (kIsWeb && Uri.base.host.isNotEmpty) {
+      hostC.text = Uri.base.hasPort ? '${Uri.base.host}:${Uri.base.port}' : Uri.base.host;
+    }
+  }
 
   @override
   void dispose() {

@@ -1,0 +1,136 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face{font-family:R;src:url(file:///opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf);font-weight:400}
+@font-face{font-family:R;src:url(file:///opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/Roboto-Medium.ttf);font-weight:500}
+@font-face{font-family:R;src:url(file:///opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/Roboto-Black.ttf);font-weight:900}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1920px;height:1080px;overflow:hidden;background:#1A1A1A;font-family:R;color:#1A1A1A}
+.sc{position:absolute;inset:0;overflow:hidden;display:none}
+.a{position:absolute;white-space:nowrap}
+.h{font-weight:900;letter-spacing:-.025em;line-height:1.04}
+.sub{font-weight:500;color:#555}
+.crop{position:absolute;overflow:hidden}
+.crop img{position:absolute;display:block}
+img{display:block}
+.card{border-radius:28px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.18)}
+.phone{position:absolute;width:438px;height:908px;background:#111;border-radius:62px;padding:14px;box-shadow:0 40px 90px rgba(0,0,0,.28)}
+.screen{position:relative;width:410px;height:880px;border-radius:50px;overflow:hidden;background:#EFEFEF}
+.screen img{position:absolute;left:0;top:18px;width:410px}
+.tap{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;background:rgba(26,26,26,.28);border:4px solid #fff;opacity:0}
+.tag{display:inline-block;padding:10px 24px;border-radius:99px;font-size:30px;font-weight:500;color:#fff}
+</style>
+<body>
+
+<div class="sc" id="s1" style="background:#1A1A1A;color:#fff">
+  <div class="a h" id="w1" style="left:160px;top:150px;font-size:150px">One table.</div>
+  <div class="a h" id="w2" style="left:160px;top:320px;font-size:150px;color:#4DA3F5">Two strangers.</div>
+  <div class="a h" id="w3" style="left:160px;top:490px;font-size:150px;color:#E0A53A">Two bills.</div>
+  <div class="crop card" id="t12" style="left:160px;top:700px;width:1160px;height:341px"></div>
+</div>
+
+<div class="sc" id="s2" style="background:#EFEFEF">
+  <div class="a h" id="logo" style="left:0;width:1920px;text-align:center;top:52px;font-size:170px">B<span style="color:#3B93F0">POS</span></div>
+  <div class="a sub" id="tl" style="left:0;width:1920px;text-align:center;top:250px;font-size:52px">POS built around how restaurants actually work.</div>
+  <div class="a card" id="hero" style="left:260px;top:370px;width:1400px;height:788px"><img src="shots/pos_order.png" style="width:1400px"></div>
+</div>
+
+<div class="sc" id="s3" style="background:#E6F1FB">
+  <div class="a" id="c0" style="left:170px;top:270px"><span class="tag" style="background:#3B93F0">Captain app</span></div>
+  <div class="a h" id="c1" style="left:170px;top:360px;font-size:118px">Order at<br>the table.</div>
+  <div class="a sub" id="c2" style="left:170px;top:650px;font-size:50px">Type a few letters. Send the KOT.</div>
+  <div class="phone" id="ph" style="left:1240px;top:86px"><div class="screen">
+    <img id="p3" src="shots/cap_3.png"><img id="p2" src="shots/cap_2.png"><img id="p4" src="shots/cap_4.png">
+    <div class="tap" id="tap"></div>
+  </div></div>
+</div>
+
+<div class="sc" id="s4" style="background:#1A1A1A;color:#fff">
+  <div class="a h" id="k1" style="left:0;width:1920px;text-align:center;top:70px;font-size:104px">One order. <span style="color:#4DA3F5">Three kitchen tickets.</span></div>
+  <div class="crop" id="kg" style="left:180px;top:270px;width:480px;height:690px"><img src="shots/kot_grill.png"></div>
+  <div class="crop" id="kb" style="left:720px;top:270px;width:480px;height:690px"><img src="shots/kot_bread.png"></div>
+  <div class="crop" id="kd" style="left:1260px;top:270px;width:480px;height:690px"><img src="shots/kot_drinks.png"></div>
+  <div class="a" id="k2" style="left:0;width:1920px;text-align:center;top:985px;font-size:40px;font-weight:500;color:#bbb">Each kitchen section gets only its own items.</div>
+</div>
+
+<div class="sc" id="s5" style="background:#EFEFEF">
+  <div id="s5a" style="position:absolute;inset:0">
+    <div class="a h" id="q1" style="left:0;width:1920px;text-align:center;top:90px;font-size:100px">Shared table. <span style="color:#1F7AE0">Separate bills.</span></div>
+    <div class="crop card" id="share" style="left:230px;top:310px;width:1460px;height:640px;background:#F6F6F6"></div>
+  </div>
+  <div id="s5b" style="position:absolute;inset:0">
+    <div class="a h" id="b1" style="left:120px;top:105px;font-size:92px">Captain asks. <span style="color:#B86E00">Counter prints.</span></div>
+    <div class="crop card" id="banner" style="left:100px;top:320px;width:1240px;height:190px"></div>
+    <div class="crop card" id="party" style="left:100px;top:545px;width:1240px;height:420px;background:#fff"></div>
+    <div class="crop card" id="bill" style="left:1420px;top:280px;width:400px;height:572px;background:#fff"><img src="shots/bill.png"></div>
+  </div>
+</div>
+
+<div class="sc" id="s6" style="background:#1A1A1A;color:#fff">
+  <div class="a h" id="o1" style="left:0;width:1920px;text-align:center;top:210px;font-size:220px">B<span style="color:#4DA3F5">POS</span></div>
+  <div class="a h" id="o2" style="left:0;width:1920px;text-align:center;top:500px;font-size:76px">Built around how restaurants<br>actually work.</div>
+  <div class="a" id="o3" style="left:0;width:1920px;text-align:center;top:760px">
+    <span class="tag" style="background:#3B93F0">Main POS</span>&nbsp;&nbsp;<span class="tag" style="background:#3D9148">Captain app</span>&nbsp;&nbsp;<span class="tag" style="background:#8A63C9">Kitchen display</span></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const cl=x=>Math.max(0,Math.min(1,x));
+const out=x=>1-Math.pow(1-cl(x),4);
+const io=x=>{x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+const back=x=>{x=cl(x);const c=1.6;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
+// crop a region (source px of a 2880-wide screenshot) into a box
+function crop(id,src,x,y,w){const el=$(id),s=parseFloat(el.style.width)/w;const im=document.createElement('img');im.src=src;
+  im.style.width=(2880*s)+'px';im.style.left=(-x*s)+'px';im.style.top=(-y*s)+'px';el.appendChild(im);}
+crop('t12','shots/pos_billreq.png',70,818,690);
+crop('share','shots/pos_billreq.png',60,762,700);
+crop('banner','shots/pos_billreq.png',40,150,1130);
+$('banner').innerHTML='';
+// banner: message on the left, real "Print bill" button on the right, both from the same screenshot
+function piece(parent,x,y,w,h,L,T,k){const d=document.createElement('div');d.className='crop';
+  Object.assign(d.style,{left:L+'px',top:T+'px',width:w*k+'px',height:h*k+'px'});
+  const im=document.createElement('img');im.src='shots/pos_billreq.png';Object.assign(im.style,{width:2880*k+'px',left:-x*k+'px',top:-y*k+'px'});d.appendChild(im);$(parent).appendChild(d);}
+$('banner').style.background='#E0A53A';
+piece('banner',60,185,800,90,20,(190-90*1.15)/2,1.15);
+piece('banner',2466,176,264,104,1240-264*1.05-20,(190-104*1.05)/2,1.05);
+piece('party',2060,840,760,312,136,12,1.273);
+const bi=$('bill').querySelector('img');Object.assign(bi.style,{width:(1020*400/906)+'px',left:(-57*400/906)+'px',top:'0px'});
+for(const id of ['kg','kb','kd']){const im=$(id).querySelector('img');Object.assign(im.style,{width:(1020*480/906)+'px',left:(-57*480/906)+'px',top:'0px'});
+  $(id).style.height=(1300*480/906)+'px';$(id).style.borderRadius='8px';}
+
+function set(id,o,x=0,y=0,s=1,r=0){const e=$(id).style;e.opacity=cl(o);e.transform=`translate(${x}px,${y}px) scale(${s}) rotate(${r}deg)`;}
+const rise=(id,t,at,d=.35,dy=60)=>{const p=out((t-at)/d);set(id,p*3,0,(1-p)*dy);};
+const SC=[['s1',0,3],['s2',3,6],['s3',6,10],['s4',10,13.5],['s5',13.5,17.5],['s6',17.5,20.01]];
+
+window.render=t=>{
+  for(const[id,a,b]of SC)$(id).style.display=(t>=a&&t<b)?'block':'none';
+  // 1 hook
+  ['w1','w2','w3'].forEach((id,i)=>{const p=(t-[0,.5,1][i])/.22;const k=out(p);
+    // first line is already on screen at frame 0
+    if(i==0)set(id,1,0,0,1+.06*(1-out(t/.3)));else set(id,p>0?k*2:0,0,(1-k)*50,1);});
+  {const p=back((t-1.5)/.45);set('t12',(t-1.5)/.15,0,(1-p)*140,1);}
+  // 2 reveal
+  {const u=t-3;set('logo',u/.12+.4,0,0,.8+.2*back(u/.4));rise('tl',u,.35);
+   const p=out((u-.5)/.6);set('hero',p*2,0,(1-p)*420-io((u-1.4)/1.6)*40,1);}
+  // 3 captain
+  {const u=t-6;rise('c0',u,0);rise('c1',u,.08);rise('c2',u,.5);
+   const p=out(u/.5);set('ph',1,0,(1-p)*500,1);
+   $('p3').style.opacity=1;$('p2').style.opacity=(u>=1&&u<2)?1:0;
+   const q=out((u-2)/.35);$('p4').style.opacity=u>=2?1:0;$('p4').style.transform=`translateY(${(1-q)*60}px)`;
+   // tap "+" on the match, then "Send KOT"
+   const tp=(x,y,at)=>{const v=(u-at)/.45;if(v>=0&&v<=1){const e=$('tap').style;e.left=x+'px';e.top=y+'px';e.opacity=1-v*v;e.transform=`scale(${.5+v*.8})`;return true}return false};
+   if(!(tp(358,226,1.5)||tp(266,838,3.25)))$('tap').style.opacity=0;}
+  // 4 tickets
+  {const u=t-10;rise('k1',u,0);
+   [['kg',.5,-2],['kb',1,0],['kd',1.5,2]].forEach(([id,at,r])=>{const p=out((u-at)/.4);set(id,(u-at)/.05,0,(1-p)*860,1,r*p);});
+   rise('k2',u,2);}
+  // 5 shared table -> bill request
+  {const u=t-13.5;$('s5a').style.display=u<2?'block':'none';$('s5b').style.display=u>=2?'block':'none';
+   rise('q1',u,0);const p=out(u/.45);set('share',p*3,0,(1-p)*80,.96+.04*io(u/2));
+   const v=u-2;rise('b1',v,0);{const q=back((v-.25)/.4);set('banner',(v-.25)/.1,0,(1-q)*-140);}
+   rise('party',v,.55);{const q=out((v-.6)/.5);set('bill',(v-.6)/.1,0,(1-q)*700,1,2*q);}}
+  // 6 outro
+  {const u=t-17.5;set('o1',u/.1+.3,0,0,.85+.15*back(u/.45));rise('o2',u,.35);rise('o3',u,.8);}
+};
+window.ready=Promise.all([document.fonts.load('900 40px R'),document.fonts.load('500 40px R'),document.fonts.load('400 40px R'),
+  ...[...document.images].map(i=>i.decode())]).then(()=>1);
+</script>

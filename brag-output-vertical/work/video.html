@@ -1,0 +1,104 @@
+<!doctype html><meta charset="utf-8">
+<style>
+@font-face{font-family:R;src:url(file:///opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf);font-weight:400}
+@font-face{font-family:R;src:url(file:///opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/Roboto-Medium.ttf);font-weight:500}
+@font-face{font-family:R;src:url(file:///opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/Roboto-Black.ttf);font-weight:900}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1080px;height:1920px;overflow:hidden;background:#F4F4F2;font-family:R;color:#1A1A1A}
+.sc{position:absolute;inset:0;overflow:hidden;display:none}
+.c{position:absolute;left:0;width:1080px;text-align:center;white-space:nowrap}
+.h{font-weight:900;letter-spacing:-.025em;line-height:1.05}
+.head{top:316px;font-size:92px}
+.sub{top:440px;font-size:40px;font-weight:400;color:#666}
+.box{position:absolute;overflow:hidden;border-radius:32px;box-shadow:0 24px 60px rgba(0,0,0,.12);background:#fff}
+.box img{position:absolute;display:block}
+#bars{position:absolute;left:330px;top:264px;width:420px;display:flex;gap:12px}
+#bars i{flex:1;height:8px;border-radius:9px;background:#D8D8D4}
+.phone{position:absolute;left:309px;top:548px;width:462px;height:978px;background:#111;border-radius:66px;padding:14px;box-shadow:0 30px 70px rgba(0,0,0,.18)}
+.screen{position:relative;width:434px;height:950px;border-radius:52px;overflow:hidden;background:#EFEFEF}
+.screen img{position:absolute;left:0;top:30px;width:434px}
+.tap{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;background:rgba(26,26,26,.28);border:4px solid #fff;opacity:0}
+.row{position:absolute;left:250px;width:580px;height:104px;border-radius:52px;background:#fff;display:flex;align-items:center;gap:28px;padding:0 20px;font-size:44px;font-weight:500}
+.row b{width:68px;height:68px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:900}
+.pill{position:absolute;top:548px;width:220px;height:72px;border-radius:36px;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:500;background:#fff;color:#777}
+.tag{display:block;margin:0 auto 20px;width:480px;padding:22px 0;border-radius:99px;font-size:38px;font-weight:500;color:#fff}
+</style>
+<body>
+<div class="sc" id="s0">
+  <div class="c h" id="logo" style="top:330px;font-size:230px">B<span style="color:#3B93F0">POS</span></div>
+  <div class="c" id="what" style="top:590px;font-size:52px;font-weight:500">Billing software for restaurants.</div>
+  <div class="row" id="r0" style="top:740px"><b style="background:#3B93F0">1</b>Take orders</div>
+  <div class="row" id="r1" style="top:864px"><b style="background:#D0484E">2</b>Send to kitchen</div>
+  <div class="row" id="r2" style="top:988px"><b style="background:#8A63C9">3</b>Track tables</div>
+  <div class="row" id="r3" style="top:1112px"><b style="background:#E0A53A">4</b>Print the bill</div>
+  <div class="row" id="r4" style="top:1236px"><b style="background:#3D9148">5</b>Get paid</div>
+</div>
+
+<div class="sc" id="s1"><div class="c h head" id="h1">Take orders</div><div class="c sub" id="t1">On a phone, right at the table.</div>
+  <div class="phone" id="ph"><div class="screen"><img id="p3" src="shots/cap_3.png"><img id="p2" src="shots/cap_2.png"><img id="p4" src="shots/cap_4.png"><div class="tap" id="tap"></div></div></div></div>
+
+<div class="sc" id="s2"><div class="c h head" id="h2">Send to kitchen</div><div class="c sub" id="t2">Each section gets its own ticket.</div>
+  <div class="pill" id="l0" style="left:186px">Grill</div><div class="pill" id="l1" style="left:430px">Bread</div><div class="pill" id="l2" style="left:674px">Drinks</div>
+  <div class="box" id="k0" style="left:238px;top:660px;width:604px;height:866px;border-radius:12px"><img src="shots/kot_grill.png"></div>
+  <div class="box" id="k1" style="left:238px;top:660px;width:604px;height:866px;border-radius:12px"><img src="shots/kot_bread.png"></div>
+  <div class="box" id="k2" style="left:238px;top:660px;width:604px;height:866px;border-radius:12px"><img src="shots/kot_drinks.png"></div></div>
+
+<div class="sc" id="s3"><div class="c h head" id="h3">Track every table</div><div class="c sub" id="t3">See who has ordered, and who owes what.</div>
+  <div class="box" id="floor" style="left:130px;top:660px;width:820px;height:531px;background:#F6F6F6"><img id="fi" src="shots/pos_billreq.png"></div>
+  <div class="c" id="n3" style="top:1240px;font-size:44px;font-weight:500">Shared table? <span style="color:#1F7AE0">Separate bills.</span></div></div>
+
+<div class="sc" id="s4"><div class="c h head" id="h4">Print the bill</div><div class="c sub" id="t4">With GST worked out for you.</div>
+  <div class="box" id="bill" style="left:230px;top:560px;width:620px;height:890px;border-radius:12px"><img src="shots/bill.png"></div></div>
+
+<div class="sc" id="s5"><div class="c h head" id="h5">Get paid</div><div class="c sub" id="t5">Cash, UPI, or both.</div>
+  <div class="box" id="pay" style="left:249px;top:552px;width:582px;height:975px;border-radius:38px"><img src="shots/pay.png"><div class="tap" id="tap2"></div></div></div>
+
+<div class="sc" id="s6" style="background:#1A1A1A;color:#fff">
+  <div class="c h" id="o1" style="top:400px;font-size:250px">B<span style="color:#4DA3F5">POS</span></div>
+  <div class="c h" id="o2" style="top:700px;font-size:68px;line-height:1.2">Order to payment,<br>in one app.</div>
+  <div class="c" id="o3" style="top:930px"><span class="tag" style="background:#3B93F0">Main POS</span><span class="tag" style="background:#3D9148">Captain app</span><span class="tag" style="background:#8A63C9">Kitchen display</span></div>
+  <div class="c" id="o4" style="top:1330px;font-size:40px;color:#bbb">Keeps billing when the internet drops.</div></div>
+
+<div id="bars"><i></i><i></i><i></i><i></i><i></i></div>
+<script>
+const $=id=>document.getElementById(id);
+const cl=x=>Math.max(0,Math.min(1,x));
+const out=x=>1-Math.pow(1-cl(x),4);
+const io=x=>{x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2};
+function set(id,o,x=0,y=0,s=1){const e=$(id).style;e.opacity=cl(o);e.transform=`translate(${x}px,${y}px) scale(${s})`;}
+const rise=(id,t,at,d=.4,dy=40)=>{const p=out((t-at)/d);set(id,p*2,0,(1-p)*dy);};
+function fit(img,box,sx,sy,sw,full){const k=box/sw;Object.assign(img.style,{width:full*k+'px',left:-sx*k+'px',top:-sy*k+'px'});}
+['k0','k1','k2'].forEach(id=>fit($(id).querySelector('img'),604,57,0,906,1020));
+fit($('bill').querySelector('img'),620,57,0,906,1020);
+fit($('pay').querySelector('img'),582,48,450,1074,1170);
+const SC=[['s0',0,3],['s1',3,7],['s2',7,10.5],['s3',10.5,14],['s4',14,17],['s5',17,20],['s6',20,23.1]];
+const COL=['#3B93F0','#D0484E','#8A63C9','#E0A53A','#3D9148'];
+function tapAt(el,u,x,y,at){const v=(u-at)/.5;if(v<0||v>1)return false;const e=$(el).style;e.left=x+'px';e.top=y+'px';e.opacity=1-v*v;e.transform=`scale(${.5+v*.8})`;return true;}
+window.render=t=>{
+  let n=0;
+  SC.forEach(([id,a,b],i)=>{const on=t>=a&&t<b;$(id).style.display=on?'block':'none';if(on)n=i;});
+  $('bars').style.display=(n>=1&&n<=5)?'flex':'none';
+  [...$('bars').children].forEach((e,i)=>e.style.background=i<n?COL[n-1]:'#D8D8D4');
+  const u=t-SC[n][1];
+  if(n>=1&&n<=5){rise('h'+n,u,0);rise('t'+n,u,.15);}
+  if(n==0){set('logo',1);set('what',1);[0,1,2,3,4].forEach(i=>rise('r'+i,u,.5+i*.25,.35,50));}
+  if(n==1){set('ph',1,0,(1-out(u/.6))*200);
+    $('p2').style.opacity=(u>=1.5&&u<2.5)?1:0;const q=out((u-2.5)/.4);$('p4').style.opacity=u>=2.5?1:0;$('p4').style.transform=`translateY(${(1-q)*60}px)`;
+    if(!(tapAt('tap',u,379,244,2)||tapAt('tap',u,282,905,3.25)))$('tap').style.opacity=0;}
+  if(n==2){const k=Math.min(2,Math.floor(u/1.0));
+    [0,1,2].forEach(i=>{const p=out((u-i*1.0)/.35);$('k'+i).style.display=u>=i*1.0?'block':'none';set('k'+i,1,0,(1-p)*900);
+      const l=$('l'+i).style;l.background=i==k?COL[[1,4,0][i]]:'#fff';l.color=i==k?'#fff':'#777';});
+    $('l1').style.background=k==1?'#3D9148':'#fff';$('l2').style.background=k==2?'#8A63C9':'#fff';$('l0').style.background=k==0?'#D0484E':'#fff';}
+  if(n==3){set('floor',out(u/.4)*2,0,(1-out(u/.5))*60);
+    // whole floor, then move in on the shared table
+    const z=io((u-1.4)/.8),m=(a,b)=>a+(b-a)*z,k=820/m(1420,700);$('floor').style.height=m(531,328)+'px';
+    Object.assign($('fi').style,{width:2880*k+'px',left:-m(50,65)*k+'px',top:-m(450,788)*k+'px'});
+    rise('n3',u,2.1);}
+  if(n==4){const p=out(u/.7);set('bill',1,0,(1-p)*500);}
+  if(n==5){set('pay',out(u/.35)*2,0,(1-out(u/.5))*80);
+    // tap "Payment received"
+    $('tap2').style.opacity=0;}
+  if(n==6){set('o1',1,0,0,.9+.1*out(u/.5));rise('o2',u,.25);rise('o3',u,.6);rise('o4',u,1.1);}
+};
+window.ready=Promise.all([document.fonts.load('900 40px R'),document.fonts.load('500 40px R'),document.fonts.load('400 40px R'),...[...document.images].map(i=>i.decode())]).then(()=>1);
+</script>

@@ -1,0 +1,1 @@
+BPOS is billing software for restaurants: take orders, send them to the kitchen, track every table, print the bill and get paid, all in one app.

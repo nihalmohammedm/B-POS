@@ -1,0 +1,1 @@
+One table, two strangers, two bills. BPOS is a restaurant POS built around how service actually runs: captains order from the table, each kitchen section gets its own ticket, and the bill request lands on the counter.

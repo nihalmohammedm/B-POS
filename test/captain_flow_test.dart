@@ -1,16 +1,18 @@
 import 'dart:io';
 
-import 'package:bistro_pos/captain/captain.dart';
-import 'package:bistro_pos/captain/pair_screen.dart';
-import 'package:bistro_pos/link/captain_link.dart';
-import 'package:bistro_pos/link/pos_host.dart';
-import 'package:bistro_pos/models.dart';
-import 'package:bistro_pos/store.dart';
-import 'package:bistro_pos/theme.dart';
-import 'package:bistro_pos/widgets/common.dart';
+import 'package:BPOS/captain/captain.dart';
+import 'package:BPOS/captain/pair_screen.dart';
+import 'package:BPOS/link/captain_link.dart';
+import 'package:BPOS/link/pos_host.dart';
+import 'package:BPOS/models.dart';
+import 'package:BPOS/store.dart';
+import 'package:BPOS/theme.dart';
+import 'package:BPOS/widgets/common.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'no_backend.dart';
 
 /// The captain's real screens, paired over a real socket with a real POS:
 /// tap a table, seat 2, add an item, send the KOT, and see it land on the POS.
@@ -37,12 +39,15 @@ void main() {
       await t.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(seconds: 1)); // page transitions run longer than 400 ms
+      await t.pump();
     }
 
     await t.runAsync(() async {
-      pos = Store();
-      cap = Store(mirror: true);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Never the live backend: its menu sync would replace the tables below mid-test.
+      pos = Store()..backofficeUrl = noBackend;
+      cap = Store(mirror: true)..backofficeUrl = noBackend;
+      await Future.wait([pos.ready, cap.ready]); // saved data loads over the lists set below
       pos.menu
         ..clear()
         ..add(const MenuItem(id: 'p-porotta', code: '003', cat: 'Bread', name: 'Porotta', price: 20));
@@ -57,7 +62,10 @@ void main() {
       await link.init();
       final err = await link.pair(hosts: ['127.0.0.1'], port: host.boundPort, secret: pos.startPairing().token, name: 'Arun');
       expect(err, isNull);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      for (var i = 0; i < 100 && cap.tables.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      expect(cap.tables, isNotEmpty, reason: 'first snapshot arrived');
     });
 
     await t.pumpWidget(StoreScope(
@@ -68,7 +76,7 @@ void main() {
 
     await t.tap(find.text('T1').first);
     await settle();
-    await t.tap(find.text('Start order · 2 pax'));
+    await t.tap(find.text('Seat 2 guests & take order'));
     await settle(600);
     expect(pos.tables.single.parties.single.pax, 2, reason: 'seated on the POS');
     expect(find.byType(CaptainOrderScreen), findsOneWidget);
@@ -87,6 +95,94 @@ void main() {
     expect(o.lines.single.item.name, 'Porotta');
     expect(pos.kots.length, 1);
     expect(find.textContaining('sent'), findsWidgets, reason: 'captain sees the confirmation');
+
+    // The phone's back button leaves the order, not the app.
+    await t.binding.handlePopRoute();
+    await settle(600);
+    expect(find.byType(CaptainOrderScreen), findsNothing);
+    expect(find.byType(CaptainHome), findsOneWidget);
+
+    // Someone else's order on the same floor.
+    await t.runAsync(() async {
+      pos.tables.add(TableModel('T2', 'Main', 4));
+      final t2 = pos.table('T2');
+      pos.sendKot(pos.ensurePartyOrder(t2, pos.seatParty(t2, 3), server: 'Devi'), [OrderLine(item: pos.menu.first)]);
+      pos.touch();
+    });
+    await settle(600);
+
+    await t.tap(find.text('My orders'));
+    await settle();
+    expect(find.text('Table T1·A'), findsOneWidget);
+    expect(find.text('Table T2·A'), findsNothing, reason: 'Mine shows only this captain');
+    expect(find.text('In the kitchen · 1'), findsOneWidget);
+
+    // Kitchen finishes: the order moves up to "Ready to serve".
+    await t.runAsync(() async => pos.readyKot(pos.kots.first));
+    await settle(600);
+    expect(find.text('Ready to serve · 1'), findsOneWidget);
+
+    await t.tap(find.text('Everyone · 2'));
+    await settle();
+    expect(find.text('Table T2·A'), findsOneWidget, reason: 'captains can see each other\'s orders');
+    await t.tap(find.text('Mine · 1'));
+    await settle();
+
+    await t.tap(find.text('Request bill'));
+    await settle(600);
+    expect(pos.billRequests.single.orderId, o.id);
+    expect(find.text('Bill requested'), findsOneWidget);
+
+    // The header folds the card down to table, order number and mode.
+    final kotTitle = find.text('KOT #${pos.kots.first.no}');
+    expect(kotTitle, findsOneWidget);
+    expect(find.text('#${o.id}'), findsOneWidget);
+    expect(find.text('Dine in'), findsOneWidget);
+    await t.tap(find.text('Table T1·A'));
+    await settle();
+    expect(kotTitle, findsNothing);
+    expect(find.text('Porotta'), findsNothing);
+    expect(find.text('#${o.id}'), findsOneWidget);
+    await t.tap(find.text('Table T1·A'));
+    await settle();
+    expect(kotTitle, findsOneWidget);
+
+    await t.tap(find.text('Open order'));
+    await settle(600);
+    expect(find.byType(CaptainOrderScreen), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(600);
+
+    await t.tap(find.text('Me'));
+    await settle();
+    expect(find.text('Connected'), findsOneWidget);
+    await t.binding.handlePopRoute(); // back from another tab returns to Tables
+    await settle();
+    expect(find.text('Tap to seat'), findsNothing); // T1 and T2 are both taken
+    expect(find.text('2 occupied · 0 free'), findsOneWidget);
+
+    // A shared table: sizes that no longer fit are disabled, and clearing a
+    // group updates the sheet while it is still open.
+    await t.runAsync(() async {
+      pos.tables.add(TableModel('T3', 'Main', 4));
+      pos.seatParty(pos.table('T3'), 1);
+      pos.touch();
+    });
+    await settle(600);
+    await t.tap(find.text('T3'));
+    await settle();
+    expect(find.text('1 of 4 seats taken'), findsOneWidget);
+    expect(find.text('Taken'), findsOneWidget, reason: '4 is disabled, 1-3 are not');
+    await t.tap(find.text('Taken'));
+    await t.tap(find.text('3'));
+    await settle();
+    expect(find.text('Seat 3 new guests'), findsOneWidget);
+    await t.tap(find.text('Clear seats'));
+    await settle(600);
+    expect(pos.table('T3').parties, isEmpty);
+    expect(find.text('Seated now'), findsNothing);
+    expect(find.text('Taken'), findsNothing);
+    expect(find.text('Seat 3 guests & take order'), findsOneWidget);
 
     await t.pump(const Duration(seconds: 5)); // let toasts and debounced saves finish
     await t.runAsync(() async {

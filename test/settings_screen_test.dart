@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'no_backend.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -30,7 +32,7 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
     late Store store;
     await t.runAsync(() async {
-      store = Store();
+      store = Store()..backofficeUrl = noBackend;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     await t.pumpWidget(StoreScope(store: store, child: MaterialApp(theme: buildTheme(), home: const SettingsScreen())));
@@ -42,6 +44,8 @@ void main() {
     await pump(t, const Size(1200, 800));
     expect(find.text('Backoffice connection'), findsOneWidget, reason: 'first section shown');
     expect(find.text('Printers'), findsWidgets);
+    await t.ensureVisible(find.text('Web ordering').first); // below the fold of the section list
+    await t.pump();
     await t.tap(find.text('Web ordering').first);
     await t.pump();
     expect(find.text('Accept web orders'), findsOneWidget);

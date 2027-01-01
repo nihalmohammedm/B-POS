@@ -1,6 +1,6 @@
-import 'package:bistro_pos/models.dart';
-import 'package:bistro_pos/print_layout.dart';
-import 'package:bistro_pos/widgets/receipt.dart';
+import 'package:BPOS/models.dart';
+import 'package:BPOS/print_layout.dart';
+import 'package:BPOS/widgets/receipt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 2-inch printers that treat a carriage return as a line feed printed every

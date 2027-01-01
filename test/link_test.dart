@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:bistro_pos/link/captain_link.dart';
-import 'package:bistro_pos/link/pos_host.dart';
-import 'package:bistro_pos/models.dart';
-import 'package:bistro_pos/store.dart';
+import 'package:BPOS/link/captain_link.dart';
+import 'package:BPOS/link/pos_host.dart';
+import 'package:BPOS/models.dart';
+import 'package:BPOS/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'no_backend.dart';
 
 /// A real POS and a real captain talking over a local socket.
 void main() {
@@ -31,8 +33,8 @@ void main() {
     m.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/connectivity'), (_) async => ['none']);
     m.setMockStreamHandler(const EventChannel('dev.fluttercommunity.plus/connectivity_status'), MockStreamHandler.inline(onListen: (_, __) {}));
 
-    pos = Store();
-    cap = Store(mirror: true);
+    pos = Store()..backofficeUrl = noBackend;
+    cap = Store(mirror: true)..backofficeUrl = noBackend;
     await Future<void>.delayed(const Duration(milliseconds: 300));
     pos.menu
       ..clear()
@@ -135,7 +137,7 @@ void main() {
     // A new POS process on the same database: the host must not accept the
     // captain's hello before the saved captains are loaded.
     pos.dispose();
-    pos = Store(); // tearDown disposes it
+    pos = Store()..backofficeUrl = noBackend; // tearDown disposes it
     host = PosHost(pos, port: port);
     final starting = host.start();
     link.reconnect();

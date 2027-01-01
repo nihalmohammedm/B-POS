@@ -5,6 +5,8 @@ import 'package:BPOS/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'no_backend.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const m = MenuItem(id: 'p1', code: '003', cat: 'Bread', name: 'Porotta', price: 20);
@@ -16,7 +18,7 @@ void main() {
     b.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => docs.path);
     b.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/connectivity'), (_) async => ['none']);
     b.setMockStreamHandler(const EventChannel('dev.fluttercommunity.plus/connectivity_status'), MockStreamHandler.inline(onListen: (_, __) {}));
-    s = Store();
+    s = Store()..backofficeUrl = noBackend;
     await Future<void>.delayed(const Duration(milliseconds: 300));
     s.tables
       ..clear()

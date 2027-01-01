@@ -1,6 +1,6 @@
-import 'package:bistro_pos/models.dart';
-import 'package:bistro_pos/print_layout.dart';
-import 'package:bistro_pos/widgets/receipt.dart';
+import 'package:BPOS/models.dart';
+import 'package:BPOS/print_layout.dart';
+import 'package:BPOS/widgets/receipt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

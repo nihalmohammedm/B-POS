@@ -8,8 +8,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:bistro_pos/db/app_database.dart';
-import 'package:bistro_pos/models.dart';
+import 'package:BPOS/db/app_database.dart';
+import 'package:BPOS/models.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';

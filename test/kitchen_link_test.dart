@@ -1,14 +1,16 @@
 import 'dart:io';
 
-import 'package:bistro_pos/kitchen/bell.dart';
-import 'package:bistro_pos/kitchen/kds.dart';
-import 'package:bistro_pos/link/captain_link.dart';
-import 'package:bistro_pos/link/link_models.dart';
-import 'package:bistro_pos/link/pos_host.dart';
-import 'package:bistro_pos/models.dart';
-import 'package:bistro_pos/store.dart';
+import 'package:BPOS/kitchen/bell.dart';
+import 'package:BPOS/kitchen/kds.dart';
+import 'package:BPOS/link/captain_link.dart';
+import 'package:BPOS/link/link_models.dart';
+import 'package:BPOS/link/pos_host.dart';
+import 'package:BPOS/models.dart';
+import 'package:BPOS/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'no_backend.dart';
 
 /// A real POS, a captain and a kitchen display talking over a local socket.
 void main() {
@@ -38,9 +40,9 @@ void main() {
     m.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/connectivity'), (_) async => ['none']);
     m.setMockStreamHandler(const EventChannel('dev.fluttercommunity.plus/connectivity_status'), MockStreamHandler.inline(onListen: (_, __) {}));
 
-    pos = Store();
-    cap = Store(mirror: true);
-    kit = Store(mirror: true, dbName: 'bpos_kitchen');
+    pos = Store()..backofficeUrl = noBackend;
+    cap = Store(mirror: true)..backofficeUrl = noBackend;
+    kit = Store(mirror: true, dbName: 'bpos_kitchen')..backofficeUrl = noBackend;
     await Future<void>.delayed(const Duration(milliseconds: 300));
     pos.kotGroups = const [KotGroup('g-grill', 'GR', 'Grill', 0), KotGroup('g-bread', 'BR', 'Bread', 1)];
     pos.menu

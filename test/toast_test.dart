@@ -1,4 +1,4 @@
-import 'package:bistro_pos/widgets/common.dart';
+import 'package:BPOS/widgets/common.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

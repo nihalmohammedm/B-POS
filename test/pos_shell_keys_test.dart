@@ -1,19 +1,21 @@
 import 'dart:io';
 
-import 'package:bistro_pos/pos/kitchen_screen.dart';
-import 'package:bistro_pos/pos/order_taking.dart';
-import 'package:bistro_pos/pos/orders_screen.dart';
-import 'package:bistro_pos/pos/payments_screen.dart';
-import 'package:bistro_pos/pos/pos_shell.dart';
-import 'package:bistro_pos/pos/tables_screen.dart';
-import 'package:bistro_pos/store.dart';
-import 'package:bistro_pos/theme.dart';
-import 'package:bistro_pos/widgets/common.dart';
-import 'package:bistro_pos/widgets/keys.dart';
+import 'package:BPOS/pos/kitchen_screen.dart';
+import 'package:BPOS/pos/order_taking.dart';
+import 'package:BPOS/pos/orders_screen.dart';
+import 'package:BPOS/pos/payments_screen.dart';
+import 'package:BPOS/pos/pos_shell.dart';
+import 'package:BPOS/pos/tables_screen.dart';
+import 'package:BPOS/store.dart';
+import 'package:BPOS/theme.dart';
+import 'package:BPOS/widgets/common.dart';
+import 'package:BPOS/widgets/keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'no_backend.dart';
 
 /// Drives the real POS shell with the real Store: device plugins are faked
 /// (documents folder, connectivity), everything else is the app as shipped.
@@ -39,7 +41,7 @@ void main() {
     await t.binding.setSurfaceSize(const Size(1400, 900));
     late Store store;
     await t.runAsync(() async {
-      store = Store();
+      store = Store()..backofficeUrl = noBackend;
       await Future<void>.delayed(const Duration(milliseconds: 500)); // let it load
     });
     await t.pumpWidget(StoreScope(store: store, child: MaterialApp(theme: buildTheme(), home: const PosShell())));

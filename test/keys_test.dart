@@ -1,4 +1,4 @@
-import 'package:bistro_pos/widgets/keys.dart';
+import 'package:BPOS/widgets/keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

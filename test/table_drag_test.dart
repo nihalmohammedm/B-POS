@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'no_backend.dart';
+
 /// Drives the real Floor screen: the table that is dragged is the table that moves.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +29,7 @@ void main() {
 
     late Store s;
     await t.runAsync(() async {
-      s = Store();
+      s = Store()..backofficeUrl = noBackend;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     s.permissions = {'settings.manage'};

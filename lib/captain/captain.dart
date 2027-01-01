@@ -4,20 +4,31 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
-import '../updater.dart';
 import '../widgets/common.dart';
 import '../widgets/receipt.dart';
 import '../link/captain_link.dart';
 import 'captain_actions.dart';
+import 'captain_tabs.dart';
 import 'pair_screen.dart';
 
 
 /// Hosts the captain app in its own navigator. On wide screens it is shown in a phone-sized frame.
-class CaptainFrame extends StatelessWidget {
+class CaptainFrame extends StatefulWidget {
   const CaptainFrame({super.key});
   @override
+  State<CaptainFrame> createState() => _CaptainFrameState();
+}
+
+class _CaptainFrameState extends State<CaptainFrame> {
+  final _nav = GlobalKey<NavigatorState>();
+
+  @override
   Widget build(BuildContext context) {
-    final nav = Navigator(onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const CaptainHome()));
+    // The phone's back button goes to the root navigator; hand it on to this one.
+    final nav = NavigatorPopHandler(
+      onPopWithResult: (_) => _nav.currentState?.maybePop(),
+      child: Navigator(key: _nav, onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const CaptainHome())),
+    );
     return Scaffold(
       backgroundColor: const Color(0xFFDADADA),
       body: LayoutBuilder(builder: (c, cons) {
@@ -46,8 +57,25 @@ class CaptainHome extends StatefulWidget {
 }
 
 class _CaptainHomeState extends State<CaptainHome> {
-  bool takeaway = false;
+  CaptainTab tab = CaptainTab.tables;
+  bool everyone = false;
   String? floor;
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keep "12 min" labels moving while no update comes from the POS.
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
 
   void _open(OrderRef r) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CaptainOrderScreen(ref: r)));
 
@@ -75,6 +103,23 @@ class _CaptainHomeState extends State<CaptainHome> {
     }
   }
 
+  void openOrder(Order o) {
+    if (o.type == OrderType.dineIn && o.billed) {
+      billingSheet(o);
+    } else {
+      _open(refOf(o));
+    }
+  }
+
+  Future<void> requestBill(Order o) async {
+    final label = StoreScope.read(context).titleOf(o);
+    final ok = await _act((a) async {
+      await a.requestBill(o);
+      return true;
+    });
+    if (ok == true && mounted) toast(context, 'Bill requested at the counter · $label');
+  }
+
   void tapTable(Store s, TableModel t) {
     if (t.parties.length == 1 && t.free == 0) {
       openParty(t, t.parties.first.key);
@@ -88,81 +133,80 @@ class _CaptainHomeState extends State<CaptainHome> {
     final s = StoreScope.of(context);
     final floors = s.floors;
     if (floor == null || !floors.contains(floor)) floor = floors.isEmpty ? null : floors.first;
-    final runningDine = s.tables.where((t) => t.parties.isNotEmpty).length;
     final ta = s.activeOrders.where((o) => o.type == OrderType.takeaway).toList();
-    final active = s.tables.fold<int>(0, (a, t) => a + t.parties.length) + ta.length;
-    return Scaffold(
-      backgroundColor: C.bg,
-      body: SafeArea(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                const CircleAvatar(
-                    radius: 22,
-                    backgroundColor: Color(0xFFFFD9A8),
-                    child: Icon(Icons.person_outline, color: Color(0xFF7A4A0C))),
-                const SizedBox(width: 12),
+    final link = CaptainLinkScope.maybeOf(context);
+    final me = CaptainActions.of(context).name;
+    final ready = captainOrders(s).where((o) => isMine(o, me) && needOf(s, o) == OrderNeed.ready).length;
+    final occupied = s.tables.where((t) => t.parties.isNotEmpty).length;
+    final (title, sub) = switch (tab) {
+      CaptainTab.tables => ('Tables', '$occupied occupied · ${s.tables.length - occupied} free'),
+      CaptainTab.orders => (everyone ? 'All orders' : 'My orders', ready == 0 ? 'Nothing waiting to be served' : '$ready ready to serve'),
+      CaptainTab.takeaway => ('Takeaway', '${ta.length} running'),
+      CaptainTab.me => ('Me', s.outletName.isEmpty ? 'Loading…' : s.outletName),
+    };
+    return PopScope(
+      canPop: tab == CaptainTab.tables,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => tab = CaptainTab.tables);
+      },
+      child: Scaffold(
+        backgroundColor: C.bg,
+        bottomNavigationBar: CaptainNavBar(
+            tab: tab, readyCount: ready, takeawayCount: ta.length, onChanged: (v) => setState(() => tab = v)),
+        body: SafeArea(
+          bottom: false,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+              child: Row(children: [
                 Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Captain · ${s.outletName.isEmpty ? 'Loading…' : s.outletName}', style: ts(13, c: C.muted)),
-                  Text(CaptainActions.of(context).name, style: ts(20, w: w5)),
+                  Text(title, style: ts(24, w: w6, h: 1.15)),
+                  const SizedBox(height: 2),
+                  Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(13, c: C.ink2)),
                 ])),
-                Pill('$active active',
-                    bg: Colors.white, border: C.line, size: 13, leading: const Dot(color: C.sky, size: 7),
-                    pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-                const SizedBox(width: 6),
-                if (Updater.supported) ...[
-                  RoundIcon(Icons.system_update, size: 40, tooltip: 'App update', onTap: () => showUpdateSheet(context)),
-                  const SizedBox(width: 6),
+                if (tab != CaptainTab.me) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Pill(me, bg: Colors.white, border: C.line, size: 13, pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 8))),
                 ],
-                if (CaptainLinkScope.maybeOf(context) case final link?)
+                if (link != null) ...[
+                  const SizedBox(width: 6),
                   RoundIcon(link.online ? Icons.wifi : Icons.wifi_off,
-                      size: 40, fg: link.online ? C.greenInk : C.redInk, tooltip: 'Connection to the POS', onTap: () => showConnectionSheet(context))
-                else
-                  RoundIcon(Icons.logout, size: 40, onTap: () => Navigator.of(context, rootNavigator: true).maybePop()),
+                      fg: link.online ? C.greenInk : C.redInk, tooltip: 'Connection to the POS', onTap: () => showConnectionSheet(context)),
+                ],
               ]),
-              const SizedBox(height: 14),
-              Row(children: [
-                Expanded(child: _homeTab('Dine in', '$runningDine running', !takeaway, C.ink, () => setState(() => takeaway = false))),
-                const SizedBox(width: 8),
-                Expanded(child: _homeTab('Takeaway', '${ta.length} running', takeaway, C.purple, () => setState(() => takeaway = true))),
+            ),
+            Expanded(
+              // All tabs stay alive, so each keeps its scroll position.
+              child: IndexedStack(index: tab.index, sizing: StackFit.expand, children: [
+                Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (floors.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                      child: Seg<String>(
+                          expand: true,
+                          items: [for (final f in floors) (f, f)],
+                          value: floor!,
+                          onChanged: (v) => setState(() => floor = v)),
+                    ),
+                  Expanded(child: _grid(s)),
+                ]),
+                CaptainOrdersTab(
+                    everyone: everyone,
+                    onEveryone: (v) => setState(() => everyone = v),
+                    onOpen: openOrder,
+                    onRequestBill: requestBill),
+                _takeawayList(s, ta),
+                const CaptainMeTab(),
               ]),
-              if (!takeaway && floors.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Seg<String>(
-                    expand: true,
-                    items: [for (final f in floors) (f, f)],
-                    value: floor!,
-                    onChanged: (v) => setState(() => floor = v)),
-              ],
-            ]),
-          ),
-          Expanded(child: takeaway ? _takeawayList(s, ta) : _grid(s)),
-        ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
-
-  Widget _homeTab(String name, String sub, bool on, Color color, VoidCallback onTap) => Material(
-        color: on ? color : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Container(
-            height: 52,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: on ? color : C.line)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(name, style: ts(16, w: w5, c: on ? Colors.white : C.ink)),
-              const SizedBox(width: 8),
-              Text(sub, style: ts(13, c: on ? const Color(0xB3FFFFFF) : C.muted)),
-            ]),
-          ),
-        ),
-      );
 
   Widget _grid(Store s) {
     final onFloor = floor == null ? const <TableModel>[] : s.tablesOn(floor!);
@@ -341,120 +385,129 @@ class _CaptainHomeState extends State<CaptainHome> {
   }
 
   // ---------------- seat / share sheet ----------------
-  void seatSheet(TableModel t) {
-    int pax = math.min(2, math.max(1, t.free));
+  void seatSheet(TableModel table) {
+    var pax = 2;
     showSheet(
         context,
         (ctx) => StatefulBuilder(builder: (ctx, set) {
               final s = StoreScope.of(ctx);
-              pax = math.max(1, math.min(pax, math.max(1, t.free)));
-              final left = t.free - pax;
-              final segColors = <Color>[];
-              for (var i = 0; i < t.parties.length; i++) {
-                final p = t.parties[i];
-                for (var j = 0; j < p.pax; j++) {
-                  segColors.add(s.partyStateColor(t, p));
-                }
+              // Every update from the POS replaces the tables, so look this one up again
+              // each time: a held copy would keep showing guests who have left.
+              final t = s.tables.where((x) => x.id == table.id).firstOrNull;
+              if (t == null) {
+                return Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text('Table ${table.id} was removed on the POS', textAlign: TextAlign.center, style: ts(15)));
               }
-              for (var j = 0; j < t.free; j++) {
-                segColors.add(j < pax ? C.ink : C.faint);
-              }
+              final shared = t.parties.isNotEmpty;
+              pax = math.max(1, math.min(pax, t.free));
               return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('Table ${t.id}', style: ts(20, w: w5)),
+                  Text('Table ${t.id}', style: ts(22, w: w6)),
                   const SizedBox(height: 2),
                   Text(
-                      t.parties.isEmpty
-                          ? '${t.seats} seats · all free${t.reservedFor != null ? ' · reserved ${t.reservedFor}' : ''}'
-                          : '${t.seats} seats · ${t.used} taken · ${t.free} free',
-                      style: ts(14, c: C.muted)),
-                  if (t.parties.isNotEmpty) ...[
+                      shared
+                          ? '${t.used} of ${t.seats} seats taken'
+                          : '${t.seats} seats${t.reservedFor != null ? ' · reserved ${t.reservedFor}' : ''}',
+                      style: ts(14, c: C.ink2)),
+                  if (shared) ...[
                     const SizedBox(height: 18),
-                    const Label('Already at this table · tap to open'),
+                    Text('Seated now', style: ts(16, w: w6)),
                     const SizedBox(height: 8),
-                    for (var i = 0; i < t.parties.length; i++) _partyRow(ctx, s, t, t.parties[i], i),
+                    for (final p in t.parties) _partyCard(ctx, s, t, p),
                   ],
+                  const SizedBox(height: 14),
                   if (t.free > 0) ...[
-                    const SizedBox(height: 18),
-                    Text(t.parties.isEmpty ? 'How many guests?' : 'New guests — how many?', style: ts(17, w: w6)),
-                    const SizedBox(height: 12),
+                    Text(shared ? 'Seat another group' : 'How many guests?', style: ts(16, w: w6)),
+                    const SizedBox(height: 10),
                     GridView.count(
-                      crossAxisCount: math.max(1, math.min(t.free, 4)),
+                      crossAxisCount: 4,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 1.15,
-                      children: [for (var n = 1; n <= t.free; n++) Choice('$n', on: n == pax, fontSize: 20, onTap: () => set(() => pax = n))],
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 1.3,
+                      children: [
+                        for (var n = 1; n <= t.seats; n++)
+                          n <= t.free
+                              ? Choice('$n', on: n == pax, fontSize: 20, onTap: () => set(() => pax = n))
+                              : _takenSeat(n),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                        children: [
-                      for (var i = 0; i < segColors.length; i++)
-                        Expanded(
-                          child: Container(
-                            height: 5,
-                            margin: EdgeInsets.only(right: i == segColors.length - 1 ? 0 : 4),
-                            decoration: BoxDecoration(color: segColors[i], borderRadius: BorderRadius.circular(999)),
-                          ),
-                        ),
-                    ]),
-                    const SizedBox(height: 8),
-                    Text(
-                        left == 0
-                            ? (t.parties.isEmpty ? 'Whole table for this party' : 'Table will be full')
-                            : '$left seat${left == 1 ? '' : 's'} stay${left == 1 ? 's' : ''} free for another group',
-                        style: ts(13, c: C.muted)),
                     const SizedBox(height: 16),
-                    Btn('Seat $pax guest${pax == 1 ? '' : 's'} & take order', expand: true, height: 56, fontSize: 16, onTap: () async {
+                    Btn(shared ? 'Seat $pax new guest${pax == 1 ? '' : 's'}' : 'Seat $pax guest${pax == 1 ? '' : 's'} & take order',
+                        expand: true, height: 56, fontSize: 16, onTap: () async {
                       Navigator.pop(ctx);
                       final key = await _act((a) => a.seat(t, pax));
                       if (key != null && mounted) openParty(t, key);
                     }),
-                  ] else ...[
-                    const SizedBox(height: 14),
-                    Text('All seats taken · free a party to seat new guests', textAlign: TextAlign.center, style: ts(14, c: C.muted)),
-                  ],
+                  ] else
+                    Text('Table is full', textAlign: TextAlign.center, style: ts(14, c: C.ink2)),
                 ]),
               );
             }));
   }
 
-  Widget _partyRow(BuildContext ctx, Store s, TableModel t, Party p, int i) {
+  /// A group size that no longer fits: those seats are taken.
+  Widget _takenSeat(int n) => Semantics(
+        label: '$n guests, not enough free seats',
+        excludeSemantics: true,
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: C.soft, borderRadius: BorderRadius.circular(14)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('$n', style: ts(18, w: w5, c: C.muted, h: 1.2)),
+            Text('Taken', style: ts(12, c: C.muted, h: 1.2)),
+          ]),
+        ),
+      );
+
+  /// One seated group: who they are, then what can be done, as named buttons.
+  Widget _partyCard(BuildContext ctx, Store s, TableModel t, Party p) {
     final o = s.orderOfParty(t, p);
     final billed = o?.billed == true;
     final hasItems = o != null && o.lines.isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () {
-            Navigator.pop(ctx);
-            openParty(t, p.key);
-          },
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
-            child: Row(children: [
-              Dot(color: s.partyStateColor(t, p), size: 10),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.partyLabel(t, p.key), style: ts(16, w: w5)),
-                Text('${p.pax} pax · ${billed ? 'Bill printed' : elapsed(p.seatedAt)}${hasItems ? ' · ${inr(o.total)}' : ''}',
-                    style: ts(13, c: C.muted)),
-              ])),
-              if (!hasItems && !billed)
-                TextButton(onPressed: () => _act((a) => a.freeParty(t, p)), child: const Text('Free')),
-              const Icon(Icons.chevron_right, color: C.faint),
-            ]),
+    final label = s.partyLabel(t, p.key);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Dot(color: s.partyStateColor(t, p), size: 10),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Text('$label · ${p.pax} guest${p.pax == 1 ? '' : 's'}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(16, w: w6))),
+          if (hasItems) Text(inr(o.total), style: ts(16, w: w6)),
+        ]),
+        const SizedBox(height: 2),
+        Text('${billed ? 'Bill printed' : hasItems ? 'Order running' : 'No order yet'} · seated ${elapsed(p.seatedAt)}',
+            style: ts(13, c: C.ink2)),
+        const SizedBox(height: 12),
+        Row(children: [
+          if (!hasItems && !billed) ...[
+            Expanded(
+              child: Btn.outline('Clear seats', height: 48, fontSize: 14, expand: true, onTap: () async {
+                final ok = await _act((a) async {
+                  await a.freeParty(t, p);
+                  return true;
+                });
+                if (ok == true && mounted) toast(context, '$label cleared');
+              }),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Btn(billed ? 'View bill' : hasItems ? 'Open order' : 'Take order', bg: C.ink, height: 48, fontSize: 14, expand: true,
+                onTap: () {
+              Navigator.pop(ctx);
+              openParty(t, p.key);
+            }),
           ),
-        ),
-      ),
+        ]),
+      ]),
     );
   }
 

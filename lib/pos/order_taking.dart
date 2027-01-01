@@ -12,6 +12,9 @@ import 'dialogs.dart';
 import 'item_amend.dart';
 import 'payment.dart';
 
+/// [Store.orderDrafts] key of the order screen opened on [target].
+String orderDraftKey(Order? target, bool fastBilling) => target != null ? 'order:${target.id}' : (fastBilling ? 'fast' : 'new');
+
 class OrderTakingScreen extends StatefulWidget {
   final Order? target;
   final VoidCallback? onDone;
@@ -76,6 +79,56 @@ class _OrderTakingState extends State<OrderTakingScreen> {
   void setState(VoidCallback fn) {
     super.setState(fn);
     _tick.value++;
+    _saveDraft();
+  }
+
+  late final Store _store = StoreScope.read(context);
+  /// Which [Store.orderDrafts] entry this screen is editing.
+  late String _draftKey = orderDraftKey(widget.target, widget.fastBilling);
+
+  void _saveDraft() => _store.saveDraft(
+      _draftKey,
+      cart.isEmpty
+          ? null
+          : OrderDraft(
+              type: type,
+              tableId: tableId,
+              partyKey: partyKey,
+              attached: existing != null,
+              customer: nameC.text,
+              phone: phoneC.text,
+              address: addrC.text,
+              parcel: _parcelEdited ? parcelC.text : null,
+              lines: [...cart]));
+
+  /// Brings back what was left unsent on this screen.
+  void _restoreDraft() {
+    var d = _store.orderDrafts[_draftKey];
+    // Items picked for a table on "New order", then reopened from Tables: same cart.
+    final t = widget.target;
+    final fresh = _store.orderDrafts['new'];
+    if (d == null &&
+        t?.type == OrderType.dineIn &&
+        fresh?.type == OrderType.dineIn &&
+        fresh?.tableId == t?.tableId &&
+        fresh?.partyKey == t?.partyKey) {
+      d = fresh;
+      _store.saveDraft('new', null);
+      _store.saveDraft(_draftKey, d);
+    }
+    if (d == null) return;
+    type = d.type;
+    // The table may have been cleared since; keep the items and ask again.
+    final seated = d.tableId != null && d.partyKey != null && _store.party(d.tableId!, d.partyKey!) != null;
+    tableId = seated ? d.tableId : null;
+    partyKey = seated ? d.partyKey : null;
+    if (!d.attached) existing = null;
+    nameC.text = d.customer;
+    phoneC.text = d.phone;
+    addrC.text = d.address;
+    _parcelEdited = d.parcel != null;
+    parcelC.text = d.parcel ?? '';
+    cart.addAll(d.lines);
   }
 
   @override
@@ -102,6 +155,10 @@ class _OrderTakingState extends State<OrderTakingScreen> {
         phoneC.text = t.phone;
         addrC.text = t.address;
       }
+    }
+    _restoreDraft();
+    for (final c in [nameC, phoneC, addrC]) {
+      c.addListener(_saveDraft);
     }
   }
 
@@ -286,6 +343,12 @@ class _OrderTakingState extends State<OrderTakingScreen> {
       phoneC.clear();
       addrC.clear();
     });
+    // Sent from "Add items": the screen is a new order again, so show any cart left there.
+    final base = orderDraftKey(null, widget.fastBilling);
+    if (_draftKey != base) {
+      _draftKey = base;
+      if (_store.orderDrafts.containsKey(base)) setState(_restoreDraft);
+    }
     widget.onDone?.call();
     final kotsOk = await printKotsWithToast(context, s, kotData);
     if (billNo == null || !mounted) return;

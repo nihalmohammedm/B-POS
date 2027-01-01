@@ -6,6 +6,7 @@ import 'link/pos_host.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
+import 'widgets/keys.dart';
 
 /// Shared bootstrap (store + theme + [MaterialApp]) for every flavor entry point,
 /// so `main_pos.dart`/`main_captain.dart` only differ in title and home screen.
@@ -54,7 +55,7 @@ class _BposAppState extends State<BposApp> {
       title: widget.title,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
-      builder: (context, child) => _UiScale(child: child!),
+      builder: (context, child) => TapOutsideUnfocus(child: _UiScale(child: child!)),
       home: _ExitGuard(child: widget.home),
     );
     if (_link != null) app = CaptainLinkScope(link: _link!, child: app);

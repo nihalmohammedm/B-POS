@@ -819,7 +819,8 @@ Future<void> holdBillFlow(BuildContext context, Order o) async {
     toast(context, '$label held · bill ${o.billNo} waiting in Payments');
 }
 
-Future<void> reopenFlow(BuildContext context, Order o) async {
+/// [open] takes the reopened bill to the New order page, ready for more items.
+Future<void> reopenFlow(BuildContext context, Order o, {required void Function(Order) open}) async {
   final s = StoreScope.read(context);
   final label = s.labelOf(o);
   if (o.held) {
@@ -839,4 +840,5 @@ Future<void> reopenFlow(BuildContext context, Order o) async {
   if (!ok || !context.mounted) return;
   final v = s.reopen(o);
   toast(context, '$label reopened · bill $v voided');
+  open(o);
 }

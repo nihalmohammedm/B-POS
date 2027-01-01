@@ -11,7 +11,9 @@ import 'payment.dart';
 /// Bills that have been printed but not paid yet, longest-waiting first, with
 /// the bill itself on the side and Collect / Reprint / Reopen.
 class PaymentsScreen extends StatefulWidget {
-  const PaymentsScreen({super.key});
+  /// Opens a reopened bill on the New order page.
+  final void Function(Order) onAddItems;
+  const PaymentsScreen({super.key, required this.onAddItems});
   @override
   State<PaymentsScreen> createState() => _PaymentsScreenState();
 }
@@ -60,7 +62,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
       if (o != null) ...[
         Hotkey(const SingleActivator(LogicalKeyboardKey.enter), () => settleFlow(context, o)),
         Hotkey(const SingleActivator(LogicalKeyboardKey.keyP, control: true), () => printBillFlow(context, o)),
-        Hotkey(const SingleActivator(LogicalKeyboardKey.keyR, control: true), () => reopenFlow(context, o)),
+        Hotkey(const SingleActivator(LogicalKeyboardKey.keyR, control: true), () => reopenFlow(context, o, open: widget.onAddItems)),
       ],
     ];
 
@@ -122,7 +124,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: pane),
         const SizedBox(width: 20),
-        SizedBox(width: 400, child: sel == null ? const SizedBox() : _BillDetail(key: ValueKey(sel.id), order: sel)),
+        SizedBox(width: 400, child: sel == null ? const SizedBox() : _BillDetail(onAddItems: widget.onAddItems, key: ValueKey(sel.id), order: sel)),
       ]);
     }));
   }
@@ -151,7 +153,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         if (!wide) {
           showPanelDialog(context,
               maxWidth: 440,
-              builder: (ctx) => SizedBox(height: MediaQuery.of(ctx).size.height * .88, child: _BillDetail(order: o, inDialog: true, host: context)));
+              builder: (ctx) => SizedBox(height: MediaQuery.of(ctx).size.height * .88, child: _BillDetail(onAddItems: widget.onAddItems, order: o, inDialog: true, host: context)));
         }
       },
       child: Container(
@@ -209,9 +211,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 class _BillDetail extends StatelessWidget {
   final Order order;
   final bool inDialog;
+  final void Function(Order) onAddItems;
   /// The page behind the dialog: actions run there once the dialog closes.
   final BuildContext? host;
-  const _BillDetail({super.key, required this.order, this.inDialog = false, this.host});
+  const _BillDetail({super.key, required this.order, required this.onAddItems, this.inDialog = false, this.host});
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +272,7 @@ class _BillDetail extends StatelessWidget {
             Row(children: [
               Expanded(child: Btn.outline('Reprint', icon: Icons.print_outlined, expand: true, onTap: () => then(() => printBillFlow(ctx, o)))),
               if (!o.held) const SizedBox(width: 10),
-              if (!o.held) Expanded(child: Btn.outline('Reopen', icon: Icons.lock_open, expand: true, onTap: () => then(() => reopenFlow(ctx, o)))),
+              if (!o.held) Expanded(child: Btn.outline('Reopen', icon: Icons.lock_open, expand: true, onTap: () => then(() => reopenFlow(ctx, o, open: onAddItems)))),
             ]),
             const SizedBox(height: 10),
             Btn('Collect ${inr(o.total)}', bg: C.green, height: 56, expand: true, onTap: () => then(() => settleFlow(ctx, o))),

@@ -16,6 +16,7 @@ import 'link/link_models.dart';
 import 'print_layout.dart';
 import 'dart:io' show Platform;
 import 'sync/bill_sync_api.dart';
+import 'sync/day_report_api.dart';
 import 'sync/device_api.dart';
 import 'updater.dart';
 import 'sync/menu_admin_api.dart';
@@ -106,6 +107,130 @@ class Store extends ChangeNotifier {
   int _orderSeq = 0, _kotSeq = 0, _billSeq = 0, _taSeq = 0;
 
   void touch() => notifyListeners();
+
+  // ---------- items turned off for the day ----------
+  String? _offDay;
+
+  /// Items and categories turned off come back on with the next business day.
+  /// Only the POS decides; captain and kitchen devices mirror it.
+  Future<void> turnItemsOnForNewDay([DateTime? now]) async {
+    if (mirror) return;
+    final day = businessDayKey(now ?? DateTime.now());
+    if (day == _offDay) return;
+    // No stored day (first run with this): leave things as staff set them.
+    if (_offDay != null && (itemOff.isNotEmpty || catOff.isNotEmpty)) {
+      itemOff.clear();
+      catOff.clear();
+      notifyListeners();
+    }
+    _offDay = day;
+    await _setSetting('offDay', day);
+  }
+
+  // ---------- day closing (BOPS daily report) ----------
+  /// Closings entered on this till, by business date.
+  final Map<String, DayClosing> dayClosings = {};
+  /// BOPS's UPI and other sources, remembered so a day can be closed offline.
+  List<ReportSource> reportSources = [];
+  bool _sendingClosings = false;
+
+  DayReportApi? dayReportApi() {
+    final token = sessionAccessToken;
+    return token == null || token.isEmpty ? null : DayReportApi(baseUrl: backofficeUrl, anonKey: backofficeKey, accessToken: token);
+  }
+
+  /// This till's takings for a business day: cash, and UPI by the UPI ID paid to.
+  ({double cash, Map<String, double> upi, int bills}) dayTakings(String date) {
+    var cash = 0.0, bills = 0;
+    final upi = <String, double>{};
+    void add(Payment p, double amount) {
+      if (p.method == 'Cash') {
+        cash += amount;
+      } else {
+        upi[p.upiLabel] = (upi[p.upiLabel] ?? 0) + amount;
+      }
+    }
+
+    for (final o in [...orders, ...history]) {
+      if (o.voided) continue;
+      if (o.payments.isNotEmpty && businessDayKey(o.billedAt ?? o.at) == date) {
+        bills++;
+        for (final p in o.payments) {
+          add(p, p.amount);
+        }
+      }
+      for (final r in o.refunds) {
+        if (businessDayKey(r.at) == date) add(o.payments[r.paymentIndex], -r.amount);
+      }
+    }
+    return (cash: cash, upi: upi, bills: bills);
+  }
+
+  Future<void> _saveClosings() async {
+    await _setSetting('dayClosings', jsonEncode({for (final e in dayClosings.entries) e.key: e.value.toJson()}));
+    await _setSetting('reportSources', jsonEncode(reportSources.map((s) => s.toJson()).toList()));
+  }
+
+  void rememberReportSources(List<ReportSource> sources) {
+    reportSources = sources;
+    _saveClosings();
+  }
+
+  /// Saves the closing on the till first, then tries to send it to BOPS.
+  Future<DayClosing> closeDay(DayClosing c) async {
+    dayClosings[c.date] = c;
+    await _saveClosings();
+    notifyListeners();
+    await sendDayClosings();
+    return dayClosings[c.date]!;
+  }
+
+  /// Sends whatever is still waiting; offline or signed out, it stays waiting.
+  Future<void> sendDayClosings() async {
+    final api = dayReportApi();
+    if (mirror || api == null || _sendingClosings) return;
+    _sendingClosings = true;
+    try {
+      for (final c in dayClosings.values.where((c) => c.status == 'pending' && c.outletCode == backofficeOutletCode).toList()) {
+        DayClosing next;
+        try {
+          await api.save(c, bposOutletId: await _resolveOutletId(), userId: authUserId);
+          next = c.withStatus('synced');
+        } on DayReportConflict catch (e) {
+          next = c.withStatus('conflict', '$e');
+        } on DayReportException catch (e) {
+          next = c.withStatus('pending', e.message);
+        } catch (_) {
+          next = c.withStatus('pending', 'Could not reach BOPS');
+        }
+        // Closed again while this one was on its way: send the newer one next time.
+        if (identical(dayClosings[c.date], c)) dayClosings[c.date] = next;
+      }
+      await _saveClosings();
+      notifyListeners();
+    } finally {
+      _sendingClosings = false;
+    }
+  }
+
+  // ---------- unsent order drafts ----------
+  /// Unsent carts by order screen ('new', 'fast' or 'order:<id>'). Deliberately
+  /// not a [notifyListeners] change: only the screen that owns one shows it.
+  final Map<String, OrderDraft> orderDrafts = {};
+  Timer? _draftDebounce;
+
+  void saveDraft(String key, OrderDraft? draft) {
+    if (draft == null) {
+      if (orderDrafts.remove(key) == null) return;
+    } else {
+      orderDrafts[key] = draft;
+    }
+    _draftDebounce?.cancel();
+    _draftDebounce = Timer(const Duration(milliseconds: 500), _saveDrafts);
+  }
+
+  Future<void> _saveDrafts() =>
+      _setSetting('orderDrafts', jsonEncode({for (final e in orderDrafts.entries) e.key: e.value.toJson()}));
 
   // ---------- debounced operational save ----------
   Timer? _saveDebounce;
@@ -225,6 +350,30 @@ class Store extends ChangeNotifier {
     _kotSeq = int.tryParse(await _getSetting('kotSeq') ?? '') ?? _kotSeq;
     _billSeq = int.tryParse(await _getSetting('billSeq') ?? '') ?? _billSeq;
     _taSeq = int.tryParse(await _getSetting('taSeq') ?? '') ?? _taSeq;
+    _offDay = await _getSetting('offDay');
+    await turnItemsOnForNewDay();
+    try {
+      final closings = jsonDecode(await _getSetting('dayClosings') ?? '{}') as Map<String, dynamic>;
+      for (final e in closings.entries) {
+        dayClosings[e.key] = DayClosing.fromJson(e.value as Map<String, dynamic>);
+      }
+      reportSources = [
+        for (final e in jsonDecode(await _getSetting('reportSources') ?? '[]') as List)
+          ReportSource.fromJson(e as Map<String, dynamic>)
+      ];
+    } catch (_) {
+      // Corrupt value: BOPS still has everything already sent.
+    }
+    final draftStr = await _getSetting('orderDrafts');
+    if (draftStr != null) {
+      try {
+        for (final e in (jsonDecode(draftStr) as Map<String, dynamic>).entries) {
+          orderDrafts.putIfAbsent(e.key, () => OrderDraft.fromJson(e.value as Map<String, dynamic>, menu));
+        }
+      } catch (_) {
+        // Corrupt value: lose the unsent carts rather than failing startup.
+      }
+    }
     notifyListeners();
     _markReady();
 
@@ -332,7 +481,10 @@ class Store extends ChangeNotifier {
     _periodicSyncTimer = Timer.periodic(const Duration(minutes: 15), (_) => _backgroundSync());
     // Only the Main POS watches the web-order inbox; captain mirrors never talk to the backoffice.
     if (!mirror) _webOrderTimer = Timer.periodic(const Duration(seconds: 20), (_) => pollWebOrders());
-    if (!mirror) _heartbeatTimer = Timer.periodic(const Duration(minutes: 1), (_) => heartbeat());
+    if (!mirror) _heartbeatTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      turnItemsOnForNewDay();
+      heartbeat();
+    });
   }
 
   void _applyConnectivity(List<ConnectivityResult> result, {bool triggerSync = true}) {
@@ -354,6 +506,7 @@ class Store extends ChangeNotifier {
     await syncOutletConfig();
     await _flushTables();
     await _syncPendingBills();
+    await sendDayClosings();
   }
 
   // ---------- settled-bill sync (Supabase) ----------
@@ -500,6 +653,7 @@ class Store extends ChangeNotifier {
     _webOrderTimer?.cancel();
     _heartbeatTimer?.cancel();
     _saveDebounce?.cancel();
+    _draftDebounce?.cancel();
     _notices.close();
     _revoked.close();
     super.dispose();
@@ -1718,6 +1872,11 @@ class Store extends ChangeNotifier {
     stock.clear();
     webOrders.clear();
     billRequests.clear();
+    orderDrafts.clear();
+    await _saveDrafts();
+    reportSources = [];
+    dayClosings.clear();
+    await _saveClosings();
     mealPeriods = [];
     outletName = outletAddress = outletPhone = '';
     lastMenuSync = null;
@@ -2223,6 +2382,118 @@ class Store extends ChangeNotifier {
     orderOfParty(t, p)?.pax = pax;
     notifyListeners();
     return true;
+  }
+
+  /// Moves a party, with its order, KOTs and any unsent items, to another table. It keeps its own bill,
+  /// sharing the table with whoever is already there. Returns an error message, or null on success.
+  String? moveParty(TableModel from, Party p, TableModel to) {
+    if (from.id == to.id || !from.parties.contains(p)) return 'Pick another table';
+    const letters = 'ABCDEFGHIJKL';
+    bool taken(String k) => to.parties.any((x) => x.key == k);
+    final key = !taken(p.key) ? p.key : letters.split('').where((l) => !taken(l)).firstOrNull;
+    if (key == null) return 'Table ${to.id} can\'t take another party';
+    final o = orderOfParty(from, p);
+    from.parties.remove(p);
+    to.parties.add(Party(key, p.pax, seatedAt: p.seatedAt, orderId: p.orderId));
+    o
+      ?..tableId = to.id
+      ..partyKey = key;
+    _retargetDrafts(from.id, p.key, to.id, key);
+    if (o != null) _relabelNotices(o.id, o);
+    notifyListeners();
+    return null;
+  }
+
+  /// Joins party [src] into party [dst] (same or another table): one party, one bill, at [dst]'s table.
+  /// Nothing is reprinted; KOTs and cancellations carry over. Returns an error message, or null.
+  String? mergeParties(TableModel from, Party src, TableModel to, Party dst) {
+    if (identical(src, dst) || !from.parties.contains(src) || !to.parties.contains(dst)) return 'Pick another party';
+    final a = orderOfParty(from, src), b = orderOfParty(to, dst);
+    if (a?.billed == true || b?.billed == true) return 'A bill is already printed · reopen it first';
+    if ((a?.payments.isNotEmpty ?? false) || (b?.payments.isNotEmpty ?? false)) return 'A payment is already taken on one of these';
+    from.parties.remove(src);
+    dst.pax += src.pax;
+    _retargetDrafts(from.id, src.key, to.id, dst.key);
+    if (a != null && b == null) {
+      dst.orderId = a.id;
+      a
+        ..tableId = to.id
+        ..partyKey = dst.key
+        ..pax = dst.pax;
+      _relabelNotices(a.id, a);
+    } else if (b != null) {
+      b.pax = dst.pax;
+      if (a != null) {
+        // Cancellations point at lines by position, so shift them past the ones already here.
+        final shift = b.lines.length;
+        b.cancellations.addAll([
+          for (final c in a.cancellations)
+            ItemCancellation(
+                itemName: c.itemName,
+                optText: c.optText,
+                qty: c.qty,
+                unitPrice: c.unitPrice,
+                reason: c.reason,
+                by: c.by,
+                kotNo: c.kotNo,
+                at: c.at,
+                lineIndex: c.lineIndex < 0 ? -1 : c.lineIndex + shift)
+        ]);
+        b.lines.addAll(a.lines);
+        b.priceChanges.addAll(a.priceChanges);
+        if (a.discountAmount > 0) {
+          b.discountAmount += a.discountAmount;
+          b.discountReason ??= a.discountReason;
+        }
+        if (b.server.isEmpty) b.server = a.server;
+        for (var i = 0; i < kots.length; i++) {
+          final k = kots[i];
+          if (k.orderId == a.id) {
+            kots[i] = Kot(k.no, b.id, k.at, k.lines, voided: k.voided, reason: k.reason, by: k.by, group: k.group, batch: k.batch);
+          }
+        }
+        orders.remove(a);
+        final moved = orderDrafts['order:${a.id}'];
+        if (moved != null) {
+          saveDraft('order:${a.id}', null);
+          final into = orderDrafts['order:${b.id}'];
+          saveDraft('order:${b.id}', into == null ? moved : into.at(to.id, dst.key, moved.lines));
+        }
+        _relabelNotices(a.id, b);
+      }
+    }
+    notifyListeners();
+    return null;
+  }
+
+  void _retargetDrafts(String fromTable, String fromKey, String toTable, String toKey) {
+    for (final e in orderDrafts.entries.toList()) {
+      if (e.value.tableId == fromTable && e.value.partyKey == fromKey) saveDraft(e.key, e.value.at(toTable, toKey));
+    }
+  }
+
+  /// Bill requests and "item ready" notices already on screen follow the order to its new table.
+  void _relabelNotices(int orderId, Order now) {
+    for (var i = 0; i < billRequests.length; i++) {
+      final r = billRequests[i];
+      if (r.orderId == orderId) {
+        billRequests[i] = BillRequest(id: r.id, orderId: now.id, label: titleOf(now), captain: r.captain, at: r.at);
+      }
+    }
+    for (var i = 0; i < servedNotices.length; i++) {
+      final n = servedNotices[i];
+      if (n.orderId == orderId) {
+        servedNotices[i] = ServedNotice(
+            id: n.id,
+            orderId: now.id,
+            kotNo: n.kotNo,
+            label: titleOf(now),
+            station: n.station,
+            items: n.items,
+            handedOver: n.handedOver,
+            at: n.at);
+      }
+    }
   }
 
   Order ensurePartyOrder(TableModel t, Party p, {String server = ''}) {

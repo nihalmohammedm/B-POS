@@ -12,6 +12,7 @@ import '../widgets/printer_status.dart';
 import '../widgets/keys.dart';
 import '../widgets/receipt.dart';
 import '../auth/outlet_picker.dart';
+import 'day_closing_screen.dart';
 import 'kitchen_screen.dart';
 import 'order_taking.dart';
 import 'orders_screen.dart';
@@ -259,17 +260,20 @@ class _PosShellState extends State<PosShell> {
       0 => OrderTakingScreen(key: ValueKey('ot$_gen'), target: target, startType: _startType, fastBilling: _fast, onDone: () => target = null),
       1 => TablesScreen(onAddItems: openOrderTaking),
       2 => OrdersScreen(onAddItems: openOrderTaking),
-      3 => const PaymentsScreen(),
+      3 => PaymentsScreen(onAddItems: openOrderTaking),
       _ => const KitchenScreen(),
     };
+    // Returning to "New order" resumes the screen left with unsent items; tapping it
+    // again while there goes to the plain new order (which keeps its own cart).
     void go(int v) => setState(() {
-          tab = v;
-          if (v != 0) {
+          final resume = tab != 0 && s.orderDrafts.containsKey(orderDraftKey(target, _fast));
+          if (v == 0 && !resume) {
+            if (target != null || _fast) _gen++;
             target = null;
-          } else {
             _startType = OrderType.dineIn;
             _fast = false;
           }
+          tab = v;
         });
     // Desktop/tablet-landscape keeps the top tab strip; narrow screens get the bottom bar.
     final wide = MediaQuery.of(context).size.width >= 900;
@@ -360,6 +364,14 @@ class _PosShellState extends State<PosShell> {
               const SizedBox(width: 12),
               const PrinterStatusChip(),
               const SizedBox(width: 12),
+              // Demo (no sign-in) shows it too; otherwise it's for those who may see reports.
+              if (widget.onSignOut == null || s.can('report.view')) ...[
+                RoundIcon(Icons.point_of_sale_outlined,
+                    size: 44,
+                    tooltip: 'Close day',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DayClosingScreen()))),
+                const SizedBox(width: 12),
+              ],
               RoundIcon(Icons.settings_outlined,
                   size: 44,
                   tooltip: 'Settings',

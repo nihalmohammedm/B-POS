@@ -149,7 +149,8 @@ class _TablesScreenState extends State<TablesScreen> {
           width: 400,
           child: sel == null
               ? const SizedBox()
-              : TableDetails(key: ValueKey(sel), tableId: sel!, onAddItems: widget.onAddItems),
+              : TableDetails(
+                  key: ValueKey(sel), tableId: sel!, onAddItems: widget.onAddItems, onMoved: (id) => setState(() => sel = id)),
         ),
       ]);
     }));
@@ -247,6 +248,7 @@ class _TablesScreenState extends State<TablesScreen> {
             height: MediaQuery.of(ctx).size.height * .85,
             child: TableDetails(
                 tableId: id,
+                onMoved: (_) => Navigator.pop(ctx),
                 onAddItems: (o) {
                   Navigator.pop(ctx);
                   widget.onAddItems(o);
@@ -379,7 +381,9 @@ class _TablesScreenState extends State<TablesScreen> {
 class TableDetails extends StatefulWidget {
   final String tableId;
   final void Function(Order) onAddItems;
-  const TableDetails({super.key, required this.tableId, required this.onAddItems});
+  /// The party shown here went to this table (moved or merged).
+  final void Function(String tableId)? onMoved;
+  const TableDetails({super.key, required this.tableId, required this.onAddItems, this.onMoved});
   @override
   State<TableDetails> createState() => _TableDetailsState();
 }
@@ -459,6 +463,80 @@ class _TableDetailsState extends State<TableDetails> {
     );
   }
 
+  /// Move: this party goes to another table and keeps its own bill.
+  Future<void> _move(Store s, TableModel t, Party p) async {
+    final label = s.partyLabel(t, p.key);
+    final to = await _pick<TableModel>('Move $label to…', [
+      for (final x in s.tables)
+        if (x.id != t.id)
+          (x, 'Table ${x.id}', x.parties.isEmpty ? '${x.floor} · ${x.seats} seats · empty' : '${x.floor} · shared with ${x.parties.length} more'),
+    ]);
+    if (to == null || !mounted) return;
+    final error = s.moveParty(t, p, to);
+    if (error != null) {
+      toast(context, error, error: true);
+      return;
+    }
+    toast(context, '$label moved to table ${to.id}');
+    widget.onMoved?.call(to.id);
+  }
+
+  /// Merge: this party joins a seated one, and they get one bill at that table.
+  Future<void> _merge(Store s, TableModel t, Party p) async {
+    final label = s.partyLabel(t, p.key);
+    final target = await _pick<(TableModel, Party)>('Merge $label into…', [
+      for (final x in s.tables)
+        for (final q in x.parties)
+          if (!identical(q, p))
+            ((x, q), 'Table ${s.partyLabel(x, q.key)}', '${q.pax} pax · ${inr(s.orderOfParty(x, q)?.total ?? 0)}'),
+    ]);
+    if (target == null || !mounted) return;
+    final (to, q) = target;
+    final into = s.partyLabel(to, q.key);
+    final ok = await confirmDialog(context,
+        title: 'Merge $label into $into?', body: 'Both become one party with one bill at table ${to.id}.', ok: 'Merge');
+    if (!ok || !mounted) return;
+    final error = s.mergeParties(t, p, to, q);
+    if (error != null) {
+      toast(context, error, error: true);
+      return;
+    }
+    toast(context, '$label merged into ${s.partyLabel(to, q.key)}');
+    widget.onMoved?.call(to.id);
+  }
+
+  Future<T?> _pick<T>(String title, List<(T, String, String)> options) => showPanelDialog<T>(context,
+      maxWidth: 420,
+      builder: (ctx) => Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: ts(20, w: w5)),
+              const SizedBox(height: 12),
+              Flexible(
+                child: options.isEmpty
+                    ? Text('No other table to choose', style: ts(14, c: C.muted))
+                    : ListView(shrinkWrap: true, children: [
+                        for (final (value, name, detail) in options)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Btn.outline('$name  ·  $detail', expand: true, onTap: () => Navigator.pop(ctx, value)),
+                          ),
+                      ]),
+              ),
+              const SizedBox(height: 8),
+              Btn.outline('Cancel', expand: true, onTap: () => Navigator.pop(ctx)),
+            ]),
+          ));
+
+  Widget _moveRow(Store s, TableModel t, Party p) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(children: [
+          Expanded(child: Btn.outline('Move table', icon: Icons.swap_horiz, expand: true, onTap: () => _move(s, t, p))),
+          const SizedBox(width: 10),
+          Expanded(child: Btn.outline('Merge', icon: Icons.call_merge, expand: true, onTap: () => _merge(s, t, p))),
+        ]),
+      );
+
   List<Widget> _partySection(Store s, TableModel t, Party p, Order? o) {
     final label = s.partyLabel(t, p.key);
     final head = Row(children: [
@@ -494,6 +572,7 @@ class _TableDetailsState extends State<TableDetails> {
           const SizedBox(width: 10),
           Expanded(child: Btn('Start order', expand: true, onTap: () => widget.onAddItems(s.ensurePartyOrder(t, p)))),
         ]),
+        _moveRow(s, t, p),
       ];
     }
     return [
@@ -534,12 +613,13 @@ class _TableDetailsState extends State<TableDetails> {
       Row(children: [
         Expanded(
           child: o.billed
-              ? Btn.outline('Reopen', expand: true, onTap: () => reopenFlow(context, o))
+              ? Btn.outline('Reopen', expand: true, onTap: () => reopenFlow(context, o, open: widget.onAddItems))
               : Btn.outline('Add items', expand: true, onTap: () => widget.onAddItems(o)),
         ),
         const SizedBox(width: 10),
         Expanded(child: Btn('Settle →', expand: true, onTap: () => settleFlow(context, o))),
       ]),
+      _moveRow(s, t, p),
     ];
   }
 

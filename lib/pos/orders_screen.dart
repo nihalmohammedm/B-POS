@@ -64,7 +64,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
         }),
         Hotkey(const SingleActivator(LogicalKeyboardKey.insert), () => widget.onAddItems(o),
             when: () => !o.billed && o.type != OrderType.delivery),
-        Hotkey(const SingleActivator(LogicalKeyboardKey.keyR, control: true), () => reopenFlow(context, o), when: () => o.billed),
+        Hotkey(const SingleActivator(LogicalKeyboardKey.keyR, control: true), () => reopenFlow(context, o, open: widget.onAddItems), when: () => o.billed),
         Hotkey(const SingleActivator(LogicalKeyboardKey.delete, control: true), () => cancelOrderFlow(context, o),
             when: () => s.canCancel(o)),
       ],
@@ -312,7 +312,7 @@ class OrderDetail extends StatelessWidget {
                     case 'prices':
                       editPricesFlow(context, o);
                     case 'reopen':
-                      reopenFlow(context, o);
+                      reopenFlow(context, o, open: onAddItems);
                     case 'hold':
                       holdBillFlow(context, o);
                     case 'assign':

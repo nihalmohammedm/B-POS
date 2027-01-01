@@ -4,6 +4,7 @@ import 'pos/pos_shell.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
+import 'widgets/keys.dart';
 
 void main() => runApp(const BistroApp());
 
@@ -22,6 +23,7 @@ class _BistroAppState extends State<BistroApp> {
           title: 'POS',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),
+          builder: (context, child) => TapOutsideUnfocus(child: child!),
           home: const Launcher(),
         ),
       );

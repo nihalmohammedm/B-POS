@@ -630,6 +630,88 @@ class Refund {
       );
 }
 
+/// The unsent "Current order" of one order screen, kept so that leaving the page
+/// doesn't lose it. Removed once sent to the kitchen or cleared.
+class OrderDraft {
+  final OrderType type;
+  final String? tableId, partyKey;
+  /// Still adding to the takeaway/delivery order the screen was opened on.
+  final bool attached;
+  final String customer, phone, address;
+  /// Typed parcel charge; null = automatic.
+  final String? parcel;
+  final List<OrderLine> lines;
+
+  OrderDraft({
+    required this.type,
+    this.tableId,
+    this.partyKey,
+    this.attached = false,
+    this.customer = '',
+    this.phone = '',
+    this.address = '',
+    this.parcel,
+    required this.lines,
+  });
+
+  /// This draft after its party changed table, or joined another party ([more] = that party's cart).
+  OrderDraft at(String? tableId, String? partyKey, [List<OrderLine> more = const []]) => OrderDraft(
+      type: type,
+      tableId: tableId,
+      partyKey: partyKey,
+      attached: attached,
+      customer: customer,
+      phone: phone,
+      address: address,
+      parcel: parcel,
+      lines: [...lines, ...more]);
+
+  Map<String, dynamic> toJson() => {
+        'type': type.name,
+        'tableId': tableId,
+        'partyKey': partyKey,
+        'attached': attached,
+        'customer': customer,
+        'phone': phone,
+        'address': address,
+        'parcel': parcel,
+        'lines': lines.map((l) => l.toJson()).toList(),
+      };
+
+  /// [menu] rebinds each line to its live item (parcel, MRP and stock rules live there);
+  /// the price stays the one captured when it was added.
+  factory OrderDraft.fromJson(Map<String, dynamic> j, Iterable<MenuItem> menu) {
+    final byId = {for (final m in menu) m.id: m};
+    return OrderDraft(
+      type: OrderType.values.byName(j['type'] as String),
+      tableId: j['tableId'] as String?,
+      partyKey: j['partyKey'] as String?,
+      attached: j['attached'] as bool? ?? false,
+      customer: j['customer'] as String? ?? '',
+      phone: j['phone'] as String? ?? '',
+      address: j['address'] as String? ?? '',
+      parcel: j['parcel'] as String?,
+      lines: [
+        for (final e in j['lines'] as List) _line(OrderLine.fromJson(e as Map<String, dynamic>), byId),
+      ],
+    );
+  }
+
+  static OrderLine _line(OrderLine l, Map<String, MenuItem> byId) {
+    final item = byId[l.item.id];
+    return item == null
+        ? l
+        : OrderLine(
+            item: item,
+            variant: l.variant,
+            addons: l.addons,
+            qty: l.qty,
+            note: l.note,
+            kotGroup: l.kotGroup,
+            unitPrice: l.unitPrice);
+  }
+}
+
 class Order {
   int id;
   // Not final: a Fast-billed counter order can later be assigned to a table (Store.assignToTable).
@@ -937,7 +1019,8 @@ class TableModel {
   final List<Party> parties = [];
   TableModel(this.id, this.floor, this.seats, {this.w = 1, this.h = 1, this.reservedFor, this.remoteId});
   int get used => parties.fold<int>(0, (a, p) => a + p.pax);
-  int get free => seats - used;
+  /// Never negative: moving or merging can put more people at a table than it seats.
+  int get free => seats > used ? seats - used : 0;
 
   Map<String, dynamic> toJson() => {
         'id': id,

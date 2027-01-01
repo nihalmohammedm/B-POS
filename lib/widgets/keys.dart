@@ -107,6 +107,24 @@ class _KeyScopeState extends State<KeyScope> {
       );
 }
 
+/// Tapping anywhere else lets go of a text field. Flutter only does that for a
+/// mouse on phones and tablets, so a tapped field would otherwise stay active
+/// (keyboard up) until the page closed. The keyboard goes back to the screen's
+/// [KeyScope], so shortcuts keep working. Wraps the whole app, dialogs included.
+class TapOutsideUnfocus extends StatelessWidget {
+  final Widget child;
+  const TapOutsideUnfocus({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Actions(actions: {
+        EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(onInvoke: (i) {
+          final scope = i.focusNode.ancestors.where((n) => n.debugLabel == 'KeyScope').firstOrNull;
+          scope != null ? scope.requestFocus() : i.focusNode.unfocus();
+          return null;
+        }),
+      }, child: child);
+}
+
 /// Physical keyboards are the norm on desktop/web tills; on phones and tablets
 /// the hints would just be noise.
 bool get hasKeyboard =>

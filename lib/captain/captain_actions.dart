@@ -39,6 +39,8 @@ abstract class CaptainActions {
   Future<String> seat(TableModel t, int pax);
   Future<void> setPax(TableModel t, Party p, int pax);
   Future<void> freeParty(TableModel t, Party p);
+  Future<void> moveParty(TableModel from, Party p, TableModel to);
+  Future<void> mergeParties(TableModel from, Party p, TableModel to, Party into);
   Future<SentKot> sendKot(OrderRef ref, List<OrderLine> lines, {String customer = '', String phone = ''});
   Future<void> requestBill(Order o);
   /// Both change items the kitchen already has, so the POS prints a KOT for it.
@@ -84,6 +86,12 @@ class RemoteCaptainActions implements CaptainActions {
   Future<void> setPax(TableModel t, Party p, int pax) => link.call('setPax', {'table': t.id, 'party': p.key, 'pax': pax});
   @override
   Future<void> freeParty(TableModel t, Party p) => link.call('freeParty', {'table': t.id, 'party': p.key});
+  @override
+  Future<void> moveParty(TableModel from, Party p, TableModel to) =>
+      link.call('moveParty', {'table': from.id, 'party': p.key, 'to': to.id});
+  @override
+  Future<void> mergeParties(TableModel from, Party p, TableModel to, Party into) =>
+      link.call('mergeParties', {'table': from.id, 'party': p.key, 'to': to.id, 'into': into.key});
 
   @override
   Future<SentKot> sendKot(OrderRef ref, List<OrderLine> lines, {String customer = '', String phone = ''}) async {
@@ -166,6 +174,18 @@ class LocalCaptainActions implements CaptainActions {
   @override
   Future<void> freeParty(TableModel t, Party p) async {
     if (!s.freeParty(t, p)) throw LinkError('This party has items');
+  }
+
+  @override
+  Future<void> moveParty(TableModel from, Party p, TableModel to) async {
+    final error = s.moveParty(from, p, to);
+    if (error != null) throw LinkError(error);
+  }
+
+  @override
+  Future<void> mergeParties(TableModel from, Party p, TableModel to, Party into) async {
+    final error = s.mergeParties(from, p, to, into);
+    if (error != null) throw LinkError(error);
   }
 
   @override

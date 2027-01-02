@@ -155,6 +155,12 @@ void main() {
     expect(find.text('1× Porotta'), findsOneWidget);
     expect(find.text('Type item name or code'), findsNothing);
 
+    // Edit and Cancel are folded away until the item is tapped.
+    expect(find.text('Edit'), findsNothing);
+    expect(find.text('Cancel'), findsNothing);
+    await t.tap(find.text('1× Porotta'));
+    await settle();
+
     // Edit: one more Porotta is a fresh KOT for just the extra one.
     await t.tap(find.text('Edit'));
     await settle();
@@ -166,6 +172,8 @@ void main() {
     expect(pos.kots.length, 3);
 
     // Cancel one of them with a reason.
+    await t.tap(find.text('1× Porotta').first);
+    await settle();
     await t.tap(find.text('Cancel').first);
     await settle();
     await t.tap(find.text(pos.cancelReasons.first));
@@ -217,6 +225,29 @@ void main() {
     expect(find.text('Seated now'), findsNothing);
     expect(find.text('Taken'), findsNothing);
     expect(find.text('Seat 3 guests & take order'), findsOneWidget);
+
+    // Press and hold a table to move its order, then merge it with another.
+    await t.binding.handlePopRoute(); // close the seating sheet
+    await settle();
+    await t.longPress(find.text('T1').first);
+    await settle();
+    await t.tap(find.text('Move table'));
+    await settle();
+    await t.tap(find.text('Table T3'));
+    await settle(800);
+    expect(pos.table('T1').parties, isEmpty);
+    expect(pos.orderById(o.id)!.tableId, 'T3');
+
+    await t.longPress(find.text('T3').first);
+    await settle();
+    await t.tap(find.text('Merge'));
+    await settle();
+    await t.tap(find.textContaining('Table T2'));
+    await settle();
+    await t.tap(find.text('Merge').last);
+    await settle(800);
+    expect(pos.table('T3').parties, isEmpty);
+    expect(pos.orders.single.tableId, 'T2');
 
     await t.pump(const Duration(seconds: 5)); // let toasts and debounced saves finish
     await t.runAsync(() async {

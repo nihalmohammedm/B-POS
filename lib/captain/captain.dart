@@ -129,6 +129,110 @@ class _CaptainHomeState extends State<CaptainHome> {
     seatSheet(t);
   }
 
+  // ---------------- move / merge (press and hold a table) ----------------
+  void moveSheet(TableModel table) {
+    showSheet(
+        context,
+        (ctx) => Builder(builder: (ctx) {
+              final s = StoreScope.of(ctx);
+              final t = s.tables.where((x) => x.id == table.id).firstOrNull;
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text('Table ${table.id}', style: ts(22, w: w6)),
+                  if (t == null || t.parties.isEmpty) Text('Nobody is seated here now', style: ts(14, c: C.ink2)),
+                  for (final p in t?.parties ?? <Party>[]) ...[
+                    const SizedBox(height: 14),
+                    Text('${s.partyLabel(t!, p.key)} · ${p.pax} pax · ${inr(s.orderOfParty(t, p)?.total ?? 0)}', style: ts(15, w: w5)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(
+                          child: Btn.outline('Move table', icon: Icons.swap_horiz, expand: true, onTap: () {
+                        Navigator.pop(ctx);
+                        _move(t, p);
+                      })),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Btn.outline('Merge', icon: Icons.call_merge, expand: true, onTap: () {
+                        Navigator.pop(ctx);
+                        _merge(t, p);
+                      })),
+                    ]),
+                  ],
+                ]),
+              );
+            }));
+  }
+
+  Future<void> _move(TableModel t, Party p) async {
+    final s = StoreScope.read(context);
+    final label = s.partyLabel(t, p.key);
+    final to = await _pickTarget<TableModel>('Move $label to…', [
+      for (final x in s.tables)
+        if (x.id != t.id)
+          (x, 'Table ${x.id}', x.parties.isEmpty ? 'Free · ${x.seats} seats' : '${x.parties.length} seated · ${x.free} free'),
+    ]);
+    if (to == null || !mounted) return;
+    await _change((a) => a.moveParty(t, p, to), '$label moved to table ${to.id}');
+  }
+
+  Future<void> _merge(TableModel t, Party p) async {
+    final s = StoreScope.read(context);
+    final label = s.partyLabel(t, p.key);
+    final target = await _pickTarget<(TableModel, Party)>('Merge $label into…', [
+      for (final x in s.tables)
+        for (final q in x.parties)
+          if (!(x.id == t.id && q.key == p.key))
+            ((x, q), 'Table ${s.partyLabel(x, q.key)}', '${q.pax} pax · ${inr(s.orderOfParty(x, q)?.total ?? 0)}'),
+    ]);
+    if (target == null || !mounted) return;
+    final (to, q) = target;
+    final into = s.partyLabel(to, q.key);
+    final ok = await confirmDialog(context,
+        title: 'Merge $label into $into?', body: 'Both become one party with one bill at table ${to.id}. This can\'t be undone.', ok: 'Merge');
+    if (!ok || !mounted) return;
+    await _change((a) => a.mergeParties(t, p, to, q), '$label merged into $into');
+  }
+
+  Future<void> _change(Future<void> Function(CaptainActions a) f, String done) async {
+    try {
+      await f(CaptainActions.of(context));
+      if (mounted) toast(context, done);
+    } on LinkError catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  Future<T?> _pickTarget<T>(String title, List<(T, String, String)> options) => showSheet<T>(
+      context,
+      (ctx) => SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: ts(20, w: w5)),
+              const SizedBox(height: 12),
+              if (options.isEmpty) Text('Nowhere to go yet', style: ts(14, c: C.muted)),
+              for (final (value, name, sub) in options)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: C.soft2,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => Navigator.pop(ctx, value),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(children: [
+                          Expanded(child: Text(name, style: ts(16, w: w5))),
+                          Text(sub, style: ts(13, c: C.muted)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ));
+
   @override
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
@@ -291,6 +395,7 @@ class _CaptainHomeState extends State<CaptainHome> {
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => tapTable(s, t),
+        onLongPress: t.parties.isEmpty ? null : () => moveSheet(t),
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: border)),
@@ -618,6 +723,8 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
   final cart = <OrderLine>[];
   /// An order with items on it opens as that order; the menu shows once the captain adds to it.
   bool adding = false;
+  /// The ordered line showing Edit and Cancel, by position; they stay out of sight otherwise.
+  int? openLine;
   bool sending = false;
   final focus = FocusNode();
   final qC = TextEditingController();
@@ -766,6 +873,9 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     cart.add(l);
   }
 
+  /// Adding this item opens a sheet first.
+  bool _asks(MenuItem m) => m.customizable || m.openPrice || m.kitchenNotes.isNotEmpty;
+
   Future<void> tap(MenuItem m) async {
     final s = StoreScope.read(context);
     if (s.offReason(m) != null) return;
@@ -774,7 +884,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
       toast(context, 'No more ${m.name} in stock', error: true);
       return;
     }
-    var l = m.customizable ? await _optionSheet(m) : OrderLine(item: m);
+    var l = m.customizable ? await _optionSheet(m) : m.kitchenNotes.isNotEmpty ? await _noteSheet(m) : OrderLine(item: m);
     if (l == null || !mounted) return;
     if (m.openPrice) {
       l = await askOpenPrice(context, l);
@@ -789,7 +899,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     final line = l;
     setState(() {
       _merge(line);
-      if (m.customizable || m.openPrice) qC.clear();
+      if (_asks(m)) qC.clear();
     });
   }
 
@@ -882,7 +992,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     try {
       await change(CaptainActions.of(context));
       if (!mounted) return;
-      setState(() {});
+      setState(() => openLine = null);
       toast(context, '$done · KOT sent');
     } on LinkError catch (e) {
       if (mounted) toast(context, e.message, error: true);
@@ -1010,7 +1120,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                         if (res.isNotEmpty) {
                           final m = res.first;
                           tap(m);
-                          if (!m.customizable && s.offReason(m) == null) {
+                          if (!_asks(m) && s.offReason(m) == null) {
                             qC.clear();
                             toast(context, 'Added ${m.name}');
                           }
@@ -1134,17 +1244,25 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
             Text(inr(o.subtotal), style: ts(14, w: w6)),
           ]),
         ),
-        for (final l in o.lines) _sentRow(l),
+        for (var i = 0; i < o.lines.length; i++) _sentRow(i, o.lines[i]),
       ];
 
-  Widget _sentRow(OrderLine l) {
+  Widget _sentRow(int i, OrderLine l) {
     final gone = l.activeQty == 0;
     final strike = gone ? TextDecoration.lineThrough : null;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final canChange = !gone && !o.billed;
+    final open = canChange && openLine == i;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: C.line)),
+          child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: canChange ? () => setState(() => openLine = open ? null : i) : null,
+              child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1158,8 +1276,9 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
           ])),
           const SizedBox(width: 8),
           Text(inr(l.total), style: ts(15, c: gone ? C.muted : C.ink)),
+          if (canChange) ...[const SizedBox(width: 4), Icon(open ? Icons.expand_less : Icons.expand_more, size: 20, color: C.muted)],
         ]),
-        if (!gone && !o.billed) ...[
+        if (open) ...[
           const SizedBox(height: 10),
           Row(children: [
             Expanded(child: Btn.outline('Edit', icon: Icons.edit_outlined, height: 44, expand: true, onTap: () => editLine(l))),
@@ -1167,7 +1286,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
             Expanded(child: Btn.outline('Cancel', icon: Icons.block, height: 44, expand: true, onTap: () => cancelLine(l))),
           ]),
         ],
-      ]),
+      ])))),
     );
   }
 
@@ -1321,10 +1440,11 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     String? variant = m.variants.isNotEmpty ? m.variants.first.name : null;
     final addons = <String>{};
     int qty = 1;
+    final noteC = TextEditingController();
     return showSheet<OrderLine>(
         context,
         (ctx) => StatefulBuilder(builder: (ctx, set) {
-              final line = OrderLine(item: m, variant: variant, addons: addons.toList(), qty: qty);
+              final line = OrderLine(item: m, variant: variant, addons: addons.toList(), qty: qty, note: noteC.text.trim());
               final c = colorForCategory(m.cat);
               return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
@@ -1405,16 +1525,61 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                         }),
                     ]),
                   ],
+                  if (m.kitchenNotes.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    ..._noteFields(m, noteC, () => set(() {})),
+                  ],
                   const SizedBox(height: 20),
                   Row(children: [
                     QtyStepper(value: qty, size: 44, onDec: qty > 1 ? () => set(() => qty--) : null, onInc: () => set(() => qty++)),
                     const SizedBox(width: 10),
                     Expanded(
-                        child: Btn(m.openPrice ? 'Next · enter price' : 'Add · ${inr(line.total)}', expand: true, height: 54, fontSize: 16, onTap: () => Navigator.pop(ctx, line))),
+                        child: Btn(m.openPrice ? 'Next · enter price' : 'Add · ${inr(line.total)}', expand: true, height: 54, fontSize: 16,
+                            // The note is read at the tap: typing alone doesn't rebuild the sheet.
+                            onTap: () => Navigator.pop(ctx, line..note = noteC.text.trim()))),
                   ]),
                 ]),
               );
             }));
+  }
+
+  List<Widget> _noteFields(MenuItem m, TextEditingController c, VoidCallback changed) => [
+        const Label('Kitchen note'),
+        const SizedBox(height: 8),
+        NoteChips(presets: m.kitchenNotes, note: c.text, onChanged: (v) {
+          c.text = v;
+          changed();
+        }),
+        const SizedBox(height: 8),
+        TextField(controller: c, decoration: const InputDecoration(hintText: 'Add kitchen note', fillColor: C.soft2)),
+      ];
+
+  /// Asked on every add, so two teas can go to the kitchen made two ways.
+  Future<OrderLine?> _noteSheet(MenuItem m) {
+    final noteC = TextEditingController();
+    var qty = 1;
+    return showSheet<OrderLine>(
+        context,
+        (ctx) => StatefulBuilder(
+            builder: (ctx, set) => SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text(m.name, style: ts(19, w: w5, h: 1.25)),
+                    const SizedBox(height: 14),
+                    ..._noteFields(m, noteC, () => set(() {})),
+                    const SizedBox(height: 20),
+                    Row(children: [
+                      QtyStepper(value: qty, size: 44, onDec: qty > 1 ? () => set(() => qty--) : null, onInc: () => set(() => qty++)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: Btn(m.openPrice ? 'Next · enter price' : 'Add',
+                              expand: true,
+                              height: 54,
+                              fontSize: 16,
+                              onTap: () => Navigator.pop(ctx, OrderLine(item: m, qty: qty, note: noteC.text.trim())))),
+                    ]),
+                  ]),
+                )));
   }
 
   void _cartSheet() {

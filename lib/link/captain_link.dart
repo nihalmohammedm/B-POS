@@ -53,15 +53,24 @@ class SecureLinkCreds implements LinkCreds {
   }
 
   @override
-  Future<Map<String, String>?> load() => _secureOr(() async => _s.read(key: _key), (p) async => p.getString(_key)).then(
-      (v) => v == null ? null : (jsonDecode(v) as Map).cast<String, String>());
+  Future<Map<String, String>?> load() async {
+    var v = await _secureOr(() => _s.read(key: _key), (p) async => p.getString(_key));
+    // On an http page secure storage can't write, but reading a key it never wrote just answers null
+    // instead of failing, so look where [save] actually put the pairing.
+    if (v == null && kIsWeb) v = (await SharedPreferences.getInstance()).getString(_key);
+    return v == null ? null : (jsonDecode(v) as Map).cast<String, String>();
+  }
 
   @override
   Future<void> save(Map<String, String> v) =>
       _secureOr(() => _s.write(key: _key, value: jsonEncode(v)), (p) => p.setString(_key, jsonEncode(v)).then((_) {}));
 
   @override
-  Future<void> clear() => _secureOr(() => _s.delete(key: _key), (p) => p.remove(_key).then((_) {}));
+  Future<void> clear() async {
+    await _secureOr(() => _s.delete(key: _key), (p) => p.remove(_key).then((_) {}));
+    // Deleting doesn't fail on an http page either.
+    if (kIsWeb) await (await SharedPreferences.getInstance()).remove(_key);
+  }
 }
 
 class MemoryLinkCreds implements LinkCreds {

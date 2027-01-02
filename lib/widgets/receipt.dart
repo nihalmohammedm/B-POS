@@ -48,6 +48,11 @@ class ReceiptData {
   /// [others] names the rest ("Bread #13") so the kitchen knows to look for them.
   final int part, parts;
   final List<String> others;
+  /// KOT only: a counter sale with no table yet. It prints as "FAST BILL #12", not as a table or counter.
+  final bool fastBill;
+  /// Set on a table slip, which tells the kitchen an order already on its KOTs now goes to a table:
+  /// the name it was printed under. [no] then lists those KOTs.
+  final String movedFrom;
 
   const ReceiptData({
     required this.isKot,
@@ -78,13 +83,16 @@ class ReceiptData {
     this.part = 0,
     this.parts = 0,
     this.others = const [],
+    this.fastBill = false,
+    this.movedFrom = '',
   });
 
   factory ReceiptData.kot(Store s, Order o, Kot k, {bool reprint = false}) => ReceiptData(
         isKot: true,
         no: '${k.no}',
         type: o.type,
-        where: s.labelOf(o),
+        where: _isFastBill(o) ? fastBillNo(s, o) : s.labelOf(o),
+        fastBill: _isFastBill(o),
         server: o.server,
         businessName: s.outletName,
         pax: o.type == OrderType.dineIn ? o.pax : 0,
@@ -110,6 +118,27 @@ class ReceiptData {
         ],
         voided: k.voided.map((l) => ReceiptLine(l.qty, l.item.name, l.unit, l.mods, l.note)).toList(),
       );
+
+  /// For a fast bill just put on a table: [kots] are the ones that went to one kitchen section
+  /// under [from]. No items are listed, so nothing gets cooked twice.
+  factory ReceiptData.tableSlip(Store s, Order o, List<Kot> kots, String from) => ReceiptData(
+        isKot: true,
+        no: kots.map((k) => '#${k.no}').join(', '),
+        type: o.type,
+        where: s.labelOf(o),
+        server: o.server,
+        pax: o.pax,
+        at: DateTime.now(),
+        lines: const [],
+        groupId: kots.first.group,
+        group: s.kotGroup(kots.first.group)?.name ?? '',
+        movedFrom: from,
+      );
+
+  static bool _isFastBill(Order o) => o.fastBilled && o.type == OrderType.takeaway;
+
+  /// "#12", from the counter token.
+  static String fastBillNo(Store s, Order o) => '#${s.labelOf(o).replaceAll(RegExp(r'[^0-9]'), '')}';
 
   /// [payments] defaults to what's already been paid on the order, so a reprint
   /// of a prepaid bill still reads as a paid tax invoice.
@@ -219,12 +248,12 @@ class ReceiptView extends StatelessWidget {
   Widget _c(String t, TextStyle st) => Text(t, textAlign: TextAlign.center, style: st);
   String _n(double v, [bool dec = true]) => inr(v, decimals: dec).substring(1);
 
-  String get _banner => switch (d.type) {
+  String get _banner => d.fastBill ? 'FAST BILL ${d.where}' : switch (d.type) {
         OrderType.dineIn => 'DINE IN · ${d.where}',
         OrderType.takeaway => 'TAKEAWAY · ${d.where}',
         OrderType.delivery => 'DELIVERY · ${d.where}',
       };
-  String get _typeLine => switch (d.type) {
+  String get _typeLine => d.fastBill ? 'Fast Bill ${d.where}' : switch (d.type) {
         OrderType.dineIn => 'Table: ${d.where}',
         OrderType.takeaway => 'Takeaway: ${d.where}',
         OrderType.delivery => 'Delivery: ${d.where}',
@@ -270,6 +299,15 @@ class ReceiptView extends StatelessWidget {
 
   List<Widget> _kot() {
     final l = layout;
+    if (d.movedFrom.isNotEmpty) {
+      return [
+        _c('TABLE UPDATE', _m(18, FontWeight.w700)),
+        _c('TABLE ${d.where}', _m(24, FontWeight.w700)),
+        _c('Was: ${d.movedFrom}', _m(14, FontWeight.w700)),
+        _c('For KOT ${d.no}${d.group.isEmpty ? '' : ' · ${d.group}'}', _m(12)),
+        _c('Already ordered · do not make again', _m(12, FontWeight.w700)),
+      ];
+    }
     final itemSize = l.kotLargeItems ? 15.0 : 13.0;
     final server = l.kotShowServer && d.server.isNotEmpty ? 'Server: ${d.server}' : '';
     final pax = l.kotShowPax && d.pax > 0 ? 'Pax: ${d.pax}' : '';
@@ -560,7 +598,7 @@ Future<List<int>> receiptBytes(ReceiptData d, {PrintLayout? layout}) async {
       t.text((i == 0 ? _ascii(prefix).padRight(indent) : ' ' * indent) + parts[i], style: st);
     }
   }
-  final where = switch (d.type) {
+  final where = d.fastBill ? 'FAST BILL ${d.where}' : switch (d.type) {
     OrderType.dineIn => 'DINE IN - ${d.where}',
     OrderType.takeaway => 'TAKEAWAY - ${d.where}',
     OrderType.delivery => 'DELIVERY - ${d.where}',
@@ -570,7 +608,13 @@ Future<List<int>> receiptBytes(ReceiptData d, {PrintLayout? layout}) async {
 
   for (var copy = 0; copy < copies; copy++) {
     t.feed(l.topLines(d.isKot));
-    if (d.isKot) {
+    if (d.movedFrom.isNotEmpty) {
+      c('TABLE UPDATE', big);
+      c(_ascii('TABLE ${d.where}'), const esc.PrintTextStyle(bold: true, reverse: true, height: esc.TextSize.size2, width: esc.TextSize.size2));
+      c(_ascii('Was: ${d.movedFrom}'), b);
+      c(_ascii('For KOT ${d.no}${d.group.isEmpty ? '' : ' - ${d.group}'}'));
+      c('Already ordered - do not make again', b);
+    } else if (d.isKot) {
       final server = l.kotShowServer && d.server.isNotEmpty ? 'Server: ${d.server}' : '';
       final pax = l.kotShowPax && d.pax > 0 ? 'Pax: ${d.pax}' : '';
       final itemStyle = l.kotLargeItems ? tall : b;
@@ -861,7 +905,7 @@ Future<bool> printKotsWithToast(BuildContext context, Store s, List<ReceiptData>
   if (kots.isEmpty) return true;
   final ok = <String>[], failed = <String>[];
   for (final d in kots) {
-    final what = 'KOT #${d.no}${d.group.isEmpty ? '' : ' ${d.group}'}';
+    final what = '${d.movedFrom.isEmpty ? 'KOT #${d.no}' : 'Table slip'}${d.group.isEmpty ? '' : ' ${d.group}'}';
     try {
       final to = await printReceipt(s, d);
       ok.add('$what → ${to.join(', ')}');

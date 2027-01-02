@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models.dart';
+import '../pos/item_amend.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -615,7 +616,8 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
   String? periodSel;
   Timer? _clock;
   final cart = <OrderLine>[];
-  bool sentOpen = false;
+  /// An order with items on it opens as that order; the menu shows once the captain adds to it.
+  bool adding = false;
   bool sending = false;
   final focus = FocusNode();
   final qC = TextEditingController();
@@ -817,7 +819,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
         if (!widget.ref.dineIn) _orderId = r.orderId;
         cart.clear();
         qC.clear();
-        sentOpen = true;
+        adding = false;
       });
       toast(context, '${r.kots.length == 1 ? 'KOT' : 'KOTs'} #${r.kots.join(', #')} sent · ${r.label} · $n items');
     } on LinkError catch (e) {
@@ -862,6 +864,45 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     }
   }
 
+  Future<void> editLine(OrderLine l) async {
+    final cur = o;
+    final e = await askItemEdit(context, l);
+    if (e == null || !mounted) return;
+    await _amend((act) => act.editItem(cur, l, e.line, e.reason), 'Item changed');
+  }
+
+  Future<void> cancelLine(OrderLine l) async {
+    final cur = o;
+    final r = await askCancelItem(context, l);
+    if (r == null || !mounted) return;
+    await _amend((act) => act.cancelItem(cur, l, r.qty, r.reason), 'Cancelled ${r.qty}× ${l.item.name}');
+  }
+
+  Future<void> _amend(Future<void> Function(CaptainActions act) change, String done) async {
+    try {
+      await change(CaptainActions.of(context));
+      if (!mounted) return;
+      setState(() {});
+      toast(context, '$done · KOT sent');
+    } on LinkError catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+    }
+  }
+
+  void addItems() {
+    if (o.billed) {
+      toast(context, 'Bill printed · reopen the table first');
+      return;
+    }
+    setState(() {
+      adding = true;
+      qC.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) focus.requestFocus();
+    });
+  }
+
   Future<void> back() async {
     if (cart.isNotEmpty) {
       final ok = await confirmDialog(context,
@@ -870,6 +911,14 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     }
     if (!mounted) return;
     final cur = o;
+    if (adding && cur.lines.isNotEmpty) {
+      setState(() {
+        cart.clear();
+        qC.clear();
+        adding = false;
+      });
+      return;
+    }
     final name = nameC.text.trim(), phone = phoneC.text.trim();
     if (isTA && cur.id != 0 && (name != cur.customer || phone != cur.phone)) {
       CaptainActions.of(context).updateCustomer(cur, name, phone).catchError((_) {});
@@ -906,6 +955,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
         ? (o.lines.isEmpty ? 'New order' : '${elapsed(o.at)} · Running · ${inr(o.total)}')
         : '${t!.parties.length > 1 || t.free > 0 ? 'Shared · ${t.free} free' : '${t.seats} seats'} · ${o.lines.isEmpty ? 'New order' : 'Running · ${inr(o.total)}'}';
     final hasQ = q.isNotEmpty;
+    final browsing = adding || o.lines.isEmpty || cart.isNotEmpty;
 
     return PopScope(
       canPop: false,
@@ -948,112 +998,115 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                               controller: phoneC, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Phone'))),
                     ]),
                   ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: qC,
-                    focusNode: focus,
-                    autocorrect: false,
-                    textInputAction: TextInputAction.done,
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) {
-                      if (res.isNotEmpty) {
-                        final m = res.first;
-                        tap(m);
-                        if (!m.customizable && s.offReason(m) == null) {
-                          qC.clear();
-                          toast(context, 'Added ${m.name}');
+                  if (browsing) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: qC,
+                      focusNode: focus,
+                      autocorrect: false,
+                      textInputAction: TextInputAction.done,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) {
+                        if (res.isNotEmpty) {
+                          final m = res.first;
+                          tap(m);
+                          if (!m.customizable && s.offReason(m) == null) {
+                            qC.clear();
+                            toast(context, 'Added ${m.name}');
+                          }
+                          focus.requestFocus();
                         }
-                        focus.requestFocus();
-                      }
-                    },
-                    style: ts(17),
-                    decoration: InputDecoration(
-                      hintText: 'Type item name or code',
-                      prefixIcon: const Icon(Icons.search),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.line)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.line)),
-                      focusedBorder:
-                          OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.blue, width: 2)),
-                      suffixIcon: hasQ ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(qC.clear)) : null,
+                      },
+                      style: ts(17),
+                      decoration: InputDecoration(
+                        hintText: 'Type item name or code',
+                        prefixIcon: const Icon(Icons.search),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.line)),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.line)),
+                        focusedBorder:
+                            OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: C.blue, width: 2)),
+                        suffixIcon: hasQ ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(qC.clear)) : null,
+                      ),
                     ),
-                  ),
-                  if (s.mealPeriods.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    _periodBar(s),
-                  ],
-                  if (!hasQ) ...[
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 40,
-                      child: ListView(scrollDirection: Axis.horizontal, children: [
-                        for (final c in ['Popular', ..._cats(s)])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Material(
-                              color: cat == c ? C.ink : Colors.white,
-                              borderRadius: BorderRadius.circular(999),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: () => setState(() {
-                                  cat = c;
-                                  subCat = null;
-                                }),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                                  decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(999), border: Border.all(color: cat == c ? C.ink : C.line)),
-                                  child: Row(children: [
-                                    Dot(color: c == 'Popular' ? C.amber : colorForCategory(c).$1, size: 7),
-                                    const SizedBox(width: 6),
-                                    Text(c, style: ts(14, w: w5, c: cat == c ? Colors.white : C.ink)),
-                                  ]),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ]),
-                    ),
-                    if (cat != 'Popular' && s.subCatsIn(cat).isNotEmpty) ...[
-                      const SizedBox(height: 8),
+                    if (s.mealPeriods.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _periodBar(s),
+                    ],
+                    if (!hasQ) ...[
+                      const SizedBox(height: 10),
                       SizedBox(
-                        height: 34,
+                        height: 40,
                         child: ListView(scrollDirection: Axis.horizontal, children: [
-                          for (final sc in s.subCatsIn(cat))
+                          for (final c in ['Popular', ..._cats(s)])
                             Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: Material(
-                                color: subCat == sc ? C.ink : Colors.white,
+                                color: cat == c ? C.ink : Colors.white,
                                 borderRadius: BorderRadius.circular(999),
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(999),
-                                  onTap: () => setState(() => subCat = subCat == sc ? null : sc),
+                                  onTap: () => setState(() {
+                                    cat = c;
+                                    subCat = null;
+                                  }),
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                                    alignment: Alignment.center,
+                                    padding: const EdgeInsets.symmetric(horizontal: 14),
                                     decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(999),
-                                        border: Border.all(color: subCat == sc ? C.ink : C.line)),
-                                    child: Text(sc, style: ts(13, w: w5, c: subCat == sc ? Colors.white : C.ink2)),
+                                        borderRadius: BorderRadius.circular(999), border: Border.all(color: cat == c ? C.ink : C.line)),
+                                    child: Row(children: [
+                                      Dot(color: c == 'Popular' ? C.amber : colorForCategory(c).$1, size: 7),
+                                      const SizedBox(width: 6),
+                                      Text(c, style: ts(14, w: w5, c: cat == c ? Colors.white : C.ink)),
+                                    ]),
                                   ),
                                 ),
                               ),
                             ),
                         ]),
                       ),
+                      if (cat != 'Popular' && s.subCatsIn(cat).isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 34,
+                          child: ListView(scrollDirection: Axis.horizontal, children: [
+                            for (final sc in s.subCatsIn(cat))
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Material(
+                                  color: subCat == sc ? C.ink : Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () => setState(() => subCat = subCat == sc ? null : sc),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(999),
+                                          border: Border.all(color: subCat == sc ? C.ink : C.line)),
+                                      child: Text(sc, style: ts(13, w: w5, c: subCat == sc ? Colors.white : C.ink2)),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ]),
+                        ),
+                      ],
                     ],
                   ],
                 ]),
               ),
               Expanded(
                 child: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 120), children: [
-                  if (!hasQ && o.lines.isNotEmpty) _sentCard(),
-                  Padding(
+                  if (!browsing) ..._orderItems(),
+                  if (browsing) Padding(
                     padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                     child: Label(hasQ ? '${res.length} match${res.length == 1 ? '' : 'es'} · enter adds top result' : (subCat ?? cat)),
                   ),
-                  for (var i = 0; i < res.length; i++) _resultRow(s, res[i], qtyBy[res[i].id] ?? 0, hasQ && i == 0),
-                  if (hasQ && res.isEmpty)
+                  if (browsing)
+                    for (var i = 0; i < res.length; i++) _resultRow(s, res[i], qtyBy[res[i].id] ?? 0, hasQ && i == 0),
+                  if (browsing && hasQ && res.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(32),
                       child: Column(children: [
@@ -1072,40 +1125,51 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     );
   }
 
-  Widget _sentCard() => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: () => setState(() => sentOpen = !sentOpen),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  Expanded(child: Text('Already ordered · ${o.itemCount} items', style: ts(14, w: w5))),
-                  Text(inr(o.subtotal), style: ts(14, c: C.ink2)),
-                  Icon(sentOpen ? Icons.expand_less : Icons.expand_more, size: 20, color: C.muted),
-                ]),
-                if (sentOpen)
-                  for (final l in o.liveLines)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Expanded(
-                            child: Text('${l.activeQty}× ${l.item.name}${l.optText.isNotEmpty ? '  ${l.optText}' : ''}',
-                                style: ts(14, c: C.ink2))),
-                        const SizedBox(width: 8),
-                        Text(l.state.label, style: ts(12, c: lineStateColors(l.state).$2)),
-                      ]),
-                    ),
-              ]),
-            ),
-          ),
+  /// What's already with the kitchen, each item with Edit and Cancel until the bill is printed.
+  List<Widget> _orderItems() => [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          child: Row(children: [
+            Expanded(child: Label('Ordered · ${o.itemCount} items')),
+            Text(inr(o.subtotal), style: ts(14, w: w6)),
+          ]),
         ),
-      );
+        for (final l in o.lines) _sentRow(l),
+      ];
+
+  Widget _sentRow(OrderLine l) {
+    final gone = l.activeQty == 0;
+    final strike = gone ? TextDecoration.lineThrough : null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${gone ? l.qty : l.activeQty}× ${l.item.name}', style: ts(16, w: w5, c: gone ? C.muted : C.ink, deco: strike)),
+            if (l.optText.isNotEmpty) Text(l.optText, style: ts(13, c: C.skyInk, deco: strike)),
+            if (l.note.isNotEmpty) Text(l.note, style: ts(13, c: C.amberInk, deco: strike)),
+            Wrap(spacing: 8, children: [
+              if (!gone) Text(l.state.label, style: ts(12, c: lineStateColors(l.state).$2)),
+              if (l.cancelledQty > 0) Text(gone ? 'Cancelled' : '${l.cancelledQty} cancelled', style: ts(12, w: w5, c: C.redInk)),
+            ]),
+          ])),
+          const SizedBox(width: 8),
+          Text(inr(l.total), style: ts(15, c: gone ? C.muted : C.ink)),
+        ]),
+        if (!gone && !o.billed) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: Btn.outline('Edit', icon: Icons.edit_outlined, height: 44, expand: true, onTap: () => editLine(l))),
+            const SizedBox(width: 8),
+            Expanded(child: Btn.outline('Cancel', icon: Icons.block, height: 44, expand: true, onTap: () => cancelLine(l))),
+          ]),
+        ],
+      ]),
+    );
+  }
 
   Widget _resultRow(Store s, MenuItem m, int n, bool top) {
     final reason = s.offReason(m);
@@ -1245,15 +1309,10 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                 icon: o.billed ? Icons.receipt_long_outlined : Icons.notifications_active_outlined,
                 expand: true,
                 onTap: requestBill)),
-        const SizedBox(width: 8),
-        Expanded(
-            child: Btn('+ Add new items', expand: true, onTap: () {
-          setState(() {
-            qC.clear();
-            sentOpen = false;
-          });
-          focus.requestFocus();
-        })),
+        if (!adding) ...[
+          const SizedBox(width: 8),
+          Expanded(child: Btn('+ Add new items', expand: true, onTap: addItems)),
+        ],
       ]),
     );
   }

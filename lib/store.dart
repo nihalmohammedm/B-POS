@@ -1505,6 +1505,7 @@ class Store extends ChangeNotifier {
         'nextKot': _kotSeq + 1,
         'nextTa': _taSeq + 1,
         'billRequests': billRequests.map((r) => r.orderId).toList(),
+        'cancelReasons': cancelReasons,
         'kots': kitchenKots.map((k) => k.toJson()).toList(),
       };
 
@@ -1556,6 +1557,7 @@ class Store extends ChangeNotifier {
     if (j['printLayout'] is Map<String, dynamic>) printLayout = PrintLayout.fromJson(j['printLayout'] as Map<String, dynamic>);
     _kotSeq = ((j['nextKot'] as num?) ?? 1).toInt() - 1;
     _taSeq = ((j['nextTa'] as num?) ?? 1).toInt() - 1;
+    cancelReasons = (j['cancelReasons'] as List?)?.cast<String>() ?? cancelReasons;
     requestedBills = {...(j['billRequests'] as List? ?? []).map((e) => (e as num).toInt())};
     kots
       ..clear()

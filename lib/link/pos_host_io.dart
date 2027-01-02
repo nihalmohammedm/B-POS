@@ -297,6 +297,9 @@ class PosHost {
         return {};
       case 'sendKot':
         return _sendKot(d, a);
+      case 'cancelItem':
+      case 'editItem':
+        return _amendItem(d, name, a);
       case 'updateCustomer':
         final o = order();
         o
@@ -407,7 +410,66 @@ class PosHost {
       if (_done.length > 300) _done.remove(_done.keys.first);
     }
 
-    // Print at the POS after replying, so the captain isn't kept waiting on paper.
+    _printKots(d, o, ks);
+    return res;
+  }
+
+  /// A captain cancelling or changing an item the kitchen already has.
+  Map<String, dynamic> _amendItem(CaptainDevice d, String name, Map<String, dynamic> a) {
+    final req = a['req'] as String?;
+    if (req != null && _done.containsKey(req)) return _done[req]!;
+    final o = s.orderById((a['orderId'] as num?)?.toInt() ?? -1) ?? (throw LinkRefused('That order is closed on the POS'));
+    if (!s.canAmend(o)) throw LinkRefused(o.isPaid ? 'Already paid · can\'t change it' : 'Bill printed · reopen it first');
+    final i = (a['line'] as num?)?.toInt() ?? -1;
+    final l = i >= 0 && i < o.lines.length ? o.lines[i] : null;
+    if (l == null || l.item.id != a['itemId'] || l.activeQty != (a['active'] as num?)?.toInt() || l.activeQty == 0) {
+      throw LinkRefused('This item changed on the POS · check the order and try again');
+    }
+    final reason = a['reason'] as String? ?? '';
+    final qty = (a['qty'] as num).toInt();
+    final List<Kot> ks;
+    if (name == 'cancelItem') {
+      if (reason.isEmpty) throw LinkRefused('Pick a reason');
+      ks = s.cancelItem(o, l, qty, reason, by: d.name);
+    } else {
+      final variant = a['variant'] as String?;
+      final addons = (a['addons'] as List? ?? const []).cast<String>();
+      final note = a['note'] as String? ?? '';
+      final sameOptions = variant == l.variant && addons.length == l.addons.length && addons.toSet().containsAll(l.addons);
+      // Same size and add-ons keep the price already on the order; a different one is priced from the POS menu.
+      final m = s.menu.where((x) => x.id == l.item.id).firstOrNull;
+      final OrderLine u;
+      if (sameOptions) {
+        u = l.copy()
+          ..qty = qty
+          ..note = note
+          ..cancelledQty = 0;
+      } else {
+        if (m == null) throw LinkRefused('${l.item.name} is no longer on the menu');
+        final listed = OrderLine(item: m, variant: variant, addons: addons, qty: qty, note: note);
+        final typed = (a['unitPrice'] as num?)?.toDouble() ?? 0;
+        u = m.openPrice && typed > listed.unitPrice
+            ? OrderLine(item: m, variant: variant, addons: addons, qty: qty, note: note, unitPrice: typed)
+            : listed;
+      }
+      // Anything new to cook has to still be on sale.
+      final off = m == null ? null : s.offReason(m);
+      if (off != null && (!sameOptions || note != l.note || qty > l.activeQty)) throw LinkRefused('${l.item.name}: $off');
+      final reduces = !l.sameConfig(u) || qty < l.activeQty;
+      if (reduces && reason.isEmpty) throw LinkRefused('Pick a reason');
+      ks = s.editItem(o, l, u, reason, by: d.name);
+    }
+    final res = <String, dynamic>{'kots': [for (final k in ks) k.no]};
+    if (req != null) {
+      _done[req] = res;
+      if (_done.length > 300) _done.remove(_done.keys.first);
+    }
+    _printKots(d, o, ks);
+    return res;
+  }
+
+  /// Prints at the POS after replying, so the captain isn't kept waiting on paper.
+  void _printKots(CaptainDevice d, Order o, List<Kot> ks) {
     final data = [for (final k in ks) ReceiptData.kot(s, o, k)];
     unawaited(() async {
       for (final kd in data) {
@@ -418,7 +480,6 @@ class PosHost {
         }
       }
     }());
-    return res;
   }
 }
 

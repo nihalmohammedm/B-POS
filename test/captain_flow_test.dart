@@ -150,6 +150,40 @@ void main() {
     await t.tap(find.text('Open order'));
     await settle(600);
     expect(find.byType(CaptainOrderScreen), findsOneWidget);
+
+    // An open order shows its items, not the menu.
+    expect(find.text('1× Porotta'), findsOneWidget);
+    expect(find.text('Type item name or code'), findsNothing);
+
+    // Edit: one more Porotta is a fresh KOT for just the extra one.
+    await t.tap(find.text('Edit'));
+    await settle();
+    await t.tap(find.byIcon(Icons.add).last);
+    await settle();
+    await t.tap(find.textContaining('Save').last);
+    await settle(800);
+    expect(pos.orderById(o.id)!.itemCount, 2);
+    expect(pos.kots.length, 3);
+
+    // Cancel one of them with a reason.
+    await t.tap(find.text('Cancel').first);
+    await settle();
+    await t.tap(find.text(pos.cancelReasons.first));
+    await settle();
+    await t.tap(find.text('Cancel 1 & print KOT'));
+    await settle(800);
+    expect(pos.orderById(o.id)!.itemCount, 1);
+    expect(pos.orderById(o.id)!.cancellations.single.by, 'Arun');
+
+    // Adding shows the menu without the sent items; back returns to the order.
+    await t.tap(find.text('+ Add new items'));
+    await settle();
+    expect(find.text('Type item name or code'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing, reason: 'sent items are hidden while adding');
+    await t.binding.handlePopRoute();
+    await settle();
+    expect(find.byType(CaptainOrderScreen), findsOneWidget);
+    expect(find.text('Type item name or code'), findsNothing);
     await t.binding.handlePopRoute();
     await settle(600);
 

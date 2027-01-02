@@ -47,16 +47,24 @@ Future<void> sentItemActions(BuildContext context, Order o, OrderLine l) async {
   }
 }
 
-Future<void> cancelItemFlow(BuildContext context, Order o, OrderLine l) async {
-  final s = StoreScope.read(context);
+/// How many of [l] to cancel and why; null if backed out.
+Future<({int qty, String reason})?> askCancelItem(BuildContext context, OrderLine l) async {
   final r = await _reasonDialog(context,
       title: 'Cancel item', head: _itemHead(l), maxQty: l.activeQty, confirm: (n) => 'Cancel $n & print KOT');
+  return r == null ? null : (qty: r.qty, reason: r.reason);
+}
+
+Future<void> cancelItemFlow(BuildContext context, Order o, OrderLine l) async {
+  final s = StoreScope.read(context);
+  final r = await askCancelItem(context, l);
   if (r == null || !context.mounted) return;
   final ks = s.cancelItem(o, l, r.qty, r.reason, by: s.sessionFullName ?? '');
   await printKotsWithToast(context, s, [for (final k in ks) ReceiptData.kot(s, o, k)]);
 }
 
-Future<void> editItemFlow(BuildContext context, Order o, OrderLine l) async {
+/// The new size, add-ons, note or quantity for sent line [l], with the reason when
+/// food is being taken away; null if nothing changes.
+Future<({OrderLine line, String reason})?> askItemEdit(BuildContext context, OrderLine l) async {
   final s = StoreScope.read(context);
   MenuItem? live;
   for (final m in s.menu) {
@@ -69,18 +77,25 @@ Future<void> editItemFlow(BuildContext context, Order o, OrderLine l) async {
   final u = live != null && live.customizable
       ? await showCustomizeDialog(context, live, initial: current)
       : await showNoteDialog(context, current);
-  if (u == null || !context.mounted) return;
-  if (l.sameConfig(u) && u.qty == l.activeQty) return;
+  if (u == null || !context.mounted) return null;
+  if (l.sameConfig(u) && u.qty == l.activeQty) return null;
 
   // Adding more of the same needs no reason; anything that removes food does.
   var reason = '';
   if (!l.sameConfig(u) || u.qty < l.activeQty) {
     final r = await _reasonDialog(context,
         title: 'Why is this changing?', head: _changeHead(l, u), confirm: (_) => 'Save & print KOT');
-    if (r == null || !context.mounted) return;
+    if (r == null) return null;
     reason = r.reason;
   }
-  final ks = s.editItem(o, l, u, reason, by: s.sessionFullName ?? '');
+  return (line: u, reason: reason);
+}
+
+Future<void> editItemFlow(BuildContext context, Order o, OrderLine l) async {
+  final s = StoreScope.read(context);
+  final e = await askItemEdit(context, l);
+  if (e == null || !context.mounted) return;
+  final ks = s.editItem(o, l, e.line, e.reason, by: s.sessionFullName ?? '');
   await printKotsWithToast(context, s, [for (final k in ks) ReceiptData.kot(s, o, k)]);
 }
 

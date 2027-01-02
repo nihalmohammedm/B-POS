@@ -41,6 +41,9 @@ abstract class CaptainActions {
   Future<void> freeParty(TableModel t, Party p);
   Future<SentKot> sendKot(OrderRef ref, List<OrderLine> lines, {String customer = '', String phone = ''});
   Future<void> requestBill(Order o);
+  /// Both change items the kitchen already has, so the POS prints a KOT for it.
+  Future<void> cancelItem(Order o, OrderLine l, int qty, String reason);
+  Future<void> editItem(Order o, OrderLine l, OrderLine updated, String reason);
   Future<String?> reopen(Order o);
   Future<void> updateCustomer(Order o, String customer, String phone);
 
@@ -108,6 +111,28 @@ class RemoteCaptainActions implements CaptainActions {
     return SentKot((r['orderId'] as num).toInt(), [for (final k in r['kots'] as List) (k as num).toInt()], r['label'] as String? ?? '');
   }
 
+  /// Names the line by position, with what this phone saw, so the POS can refuse a stale one.
+  Map<String, dynamic> _line(Order o, OrderLine l) => {
+        'req': '${DateTime.now().microsecondsSinceEpoch}-amend',
+        'orderId': o.id,
+        'line': o.lines.indexOf(l),
+        'itemId': l.item.id,
+        'active': l.activeQty,
+      };
+
+  @override
+  Future<void> cancelItem(Order o, OrderLine l, int qty, String reason) =>
+      link.call('cancelItem', {..._line(o, l), 'qty': qty, 'reason': reason});
+  @override
+  Future<void> editItem(Order o, OrderLine l, OrderLine u, String reason) => link.call('editItem', {
+        ..._line(o, l),
+        'variant': u.variant,
+        'addons': u.addons,
+        'qty': u.qty,
+        'note': u.note,
+        'unitPrice': u.unitPrice,
+        'reason': reason,
+      });
   @override
   Future<void> requestBill(Order o) => link.call('requestBill', {'orderId': o.id});
   @override
@@ -159,6 +184,18 @@ class LocalCaptainActions implements CaptainActions {
     if (o.billed) throw LinkError('Bill printed · reopen it first');
     final ks = s.sendKot(o, lines);
     return SentKot(o.id, [for (final k in ks) k.no], s.labelOf(o));
+  }
+
+  @override
+  Future<void> cancelItem(Order o, OrderLine l, int qty, String reason) async {
+    if (!s.canAmend(o)) throw LinkError('Bill printed · reopen it first');
+    s.cancelItem(o, l, qty, reason, by: name);
+  }
+
+  @override
+  Future<void> editItem(Order o, OrderLine l, OrderLine updated, String reason) async {
+    if (!s.canAmend(o)) throw LinkError('Bill printed · reopen it first');
+    s.editItem(o, l, updated, reason, by: name);
   }
 
   @override

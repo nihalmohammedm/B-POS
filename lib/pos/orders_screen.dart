@@ -183,8 +183,20 @@ Future<void> assignToTableFlow(BuildContext context, Store s, Order o) async {
   if (r == null || !context.mounted) return;
   final t = s.table(r.$1);
   final p = s.party(r.$1, r.$2);
+  final from = 'FAST BILL ${ReceiptData.fastBillNo(s, o)}';
   final err = p == null ? 'Table not found' : s.assignToTable(o, t, p);
   toast(context, err ?? '${o.kindLabel} order assigned to Table ${s.partyLabel(t, r.$2)}', error: err != null);
+  if (err != null) return;
+  // The kitchen's KOTs say Fast Bill; one slip per section tells them which table that now is.
+  final bySection = <String?, List<Kot>>{};
+  for (final k in s.kots.where((k) => k.orderId == o.id && k.kind == KotKind.order)) {
+    (bySection[k.group] ??= []).add(k);
+  }
+  if (bySection.isEmpty) return;
+  final tell = await confirmDialog(context,
+      title: 'Tell the kitchen?', body: 'Print a slip saying $from is now Table ${s.labelOf(o)}.', ok: 'Print slip', cancel: 'No need');
+  if (!tell || !context.mounted) return;
+  await printKotsWithToast(context, s, [for (final kots in bySection.values) ReceiptData.tableSlip(s, o, kots, from)]);
 }
 
 class OrderDetail extends StatelessWidget {

@@ -48,15 +48,15 @@ Future<void> sentItemActions(BuildContext context, Order o, OrderLine l) async {
 }
 
 /// How many of [l] to cancel and why; null if backed out.
-Future<({int qty, String reason})?> askCancelItem(BuildContext context, OrderLine l) async {
+Future<({int qty, String reason})?> askCancelItem(BuildContext context, OrderLine l, {bool kot = true}) async {
   final r = await _reasonDialog(context,
-      title: 'Cancel item', head: _itemHead(l), maxQty: l.activeQty, confirm: (n) => 'Cancel $n & print KOT');
+      title: 'Cancel item', head: _itemHead(l), maxQty: l.activeQty, confirm: (n) => kot ? 'Cancel $n & print KOT' : 'Cancel $n');
   return r == null ? null : (qty: r.qty, reason: r.reason);
 }
 
 Future<void> cancelItemFlow(BuildContext context, Order o, OrderLine l) async {
   final s = StoreScope.read(context);
-  final r = await askCancelItem(context, l);
+  final r = await askCancelItem(context, l, kot: !o.noKot);
   if (r == null || !context.mounted) return;
   final ks = s.cancelItem(o, l, r.qty, r.reason, by: s.sessionFullName ?? '');
   await printKotsWithToast(context, s, [for (final k in ks) ReceiptData.kot(s, o, k)]);
@@ -64,7 +64,7 @@ Future<void> cancelItemFlow(BuildContext context, Order o, OrderLine l) async {
 
 /// The new size, add-ons, note or quantity for sent line [l], with the reason when
 /// food is being taken away; null if nothing changes.
-Future<({OrderLine line, String reason})?> askItemEdit(BuildContext context, OrderLine l) async {
+Future<({OrderLine line, String reason})?> askItemEdit(BuildContext context, OrderLine l, {bool kot = true}) async {
   final s = StoreScope.read(context);
   MenuItem? live;
   for (final m in s.menu) {
@@ -84,7 +84,7 @@ Future<({OrderLine line, String reason})?> askItemEdit(BuildContext context, Ord
   var reason = '';
   if (!l.sameConfig(u) || u.qty < l.activeQty) {
     final r = await _reasonDialog(context,
-        title: 'Why is this changing?', head: _changeHead(l, u), confirm: (_) => 'Save & print KOT');
+        title: 'Why is this changing?', head: _changeHead(l, u), confirm: (_) => kot ? 'Save & print KOT' : 'Save');
     if (r == null) return null;
     reason = r.reason;
   }
@@ -93,7 +93,7 @@ Future<({OrderLine line, String reason})?> askItemEdit(BuildContext context, Ord
 
 Future<void> editItemFlow(BuildContext context, Order o, OrderLine l) async {
   final s = StoreScope.read(context);
-  final e = await askItemEdit(context, l);
+  final e = await askItemEdit(context, l, kot: !o.noKot);
   if (e == null || !context.mounted) return;
   final ks = s.editItem(o, l, e.line, e.reason, by: s.sessionFullName ?? '');
   await printKotsWithToast(context, s, [for (final k in ks) ReceiptData.kot(s, o, k)]);
@@ -110,9 +110,9 @@ Future<void> cancelOrderFlow(BuildContext context, Order o) async {
   }
   final r = await _reasonDialog(context,
       title: 'Cancel order',
-      head: Text('$title · ${o.itemCount} items will be cancelled and cancellation KOTs printed.',
+      head: Text('$title · ${o.itemCount} items will be cancelled${o.noKot ? '.' : ' and cancellation KOTs printed.'}',
           style: ts(15, c: C.ink2, h: 1.4)),
-      confirm: (_) => 'Cancel order & print KOT');
+      confirm: (_) => o.noKot ? 'Cancel order' : 'Cancel order & print KOT');
   if (r == null || !context.mounted) return;
   final ks = s.cancelAllItems(o, r.reason, by: s.sessionFullName ?? '');
   final data = [for (final k in ks) ReceiptData.kot(s, o, k)];

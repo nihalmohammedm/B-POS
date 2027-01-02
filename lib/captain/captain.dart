@@ -129,6 +129,18 @@ class _CaptainHomeState extends State<CaptainHome> {
     seatSheet(t);
   }
 
+  /// Rejections already announced.
+  final _toldRejected = <String>{};
+
+  void _tellRejected(Store s, String me) {
+    for (final r in s.kotRequests) {
+      if (!r.rejected || r.captain != me || !_toldRejected.add(r.id)) continue;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) toast(context, 'Counter did not accept · ${r.summary}', error: true);
+      });
+    }
+  }
+
   // ---------------- move / merge (press and hold a table) ----------------
   void moveSheet(TableModel table) {
     showSheet(
@@ -241,6 +253,7 @@ class _CaptainHomeState extends State<CaptainHome> {
     final ta = s.activeOrders.where((o) => o.type == OrderType.takeaway).toList();
     final link = CaptainLinkScope.maybeOf(context);
     final me = CaptainActions.of(context).name;
+    _tellRejected(s, me);
     final ready = captainOrders(s).where((o) => isMine(o, me) && needOf(s, o) == OrderNeed.ready).length;
     final occupied = s.tables.where((t) => t.parties.isNotEmpty).length;
     final (title, sub) = switch (tab) {
@@ -440,7 +453,12 @@ class _CaptainHomeState extends State<CaptainHome> {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        Btn.outline('Bill only · no KOT', icon: Icons.receipt_long_outlined, height: 52, expand: true,
+            onTap: () => _open(const OrderRef.newTakeaway(billOnly: true))),
         const SizedBox(height: 18),
+        for (final r in s.kotRequests)
+          if (r.tableId == null && r.orderId == null) HeldCard(r),
         const Padding(padding: EdgeInsets.only(left: 4, bottom: 8), child: Label('Running counter sales')),
         if (ta.isEmpty)
           Padding(padding: const EdgeInsets.all(24), child: Text('No running counter sales', textAlign: TextAlign.center, style: ts(14, c: C.muted))),
@@ -745,7 +763,8 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
           type: widget.ref.dineIn ? OrderType.dineIn : OrderType.takeaway,
           tableId: widget.ref.tableId,
           partyKey: widget.ref.partyKey,
-          server: CaptainActions.of(context).name));
+          server: CaptainActions.of(context).name)
+        ..noKot = widget.ref.billOnly);
   OrderRef get ref => widget.ref.dineIn || (_orderId ?? widget.ref.orderId) == null ? widget.ref : OrderRef.order(_orderId ?? widget.ref.orderId!);
   bool get isTA => o.type != OrderType.dineIn;
   String get q => qC.text.trim().toLowerCase();
@@ -925,13 +944,27 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     try {
       final r = await act.sendKot(ref, [...cart], customer: nameC.text.trim(), phone: phoneC.text.trim());
       if (!mounted) return;
+      if (r.held) {
+        setState(() {
+          cart.clear();
+          qC.clear();
+          adding = false;
+        });
+        toast(context, 'Sent to the counter · waiting to be accepted');
+        // A new counter sale has no order to show yet.
+        if (!widget.ref.dineIn && r.orderId == 0) Navigator.of(context).pop();
+        return;
+      }
       setState(() {
         if (!widget.ref.dineIn) _orderId = r.orderId;
         cart.clear();
         qC.clear();
         adding = false;
       });
-      toast(context, '${r.kots.length == 1 ? 'KOT' : 'KOTs'} #${r.kots.join(', #')} sent · ${r.label} · $n items');
+      toast(context,
+          r.kots.isEmpty
+              ? 'Sent to the counter to bill · ${r.label} · $n items'
+              : '${r.kots.length == 1 ? 'KOT' : 'KOTs'} #${r.kots.join(', #')} sent · ${r.label} · $n items');
     } on LinkError catch (e) {
       if (mounted) toast(context, 'Not sent · ${e.message}', error: true);
     } finally {
@@ -976,14 +1009,14 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
 
   Future<void> editLine(OrderLine l) async {
     final cur = o;
-    final e = await askItemEdit(context, l);
+    final e = await askItemEdit(context, l, kot: !cur.noKot);
     if (e == null || !mounted) return;
     await _amend((act) => act.editItem(cur, l, e.line, e.reason), 'Item changed');
   }
 
   Future<void> cancelLine(OrderLine l) async {
     final cur = o;
-    final r = await askCancelItem(context, l);
+    final r = await askCancelItem(context, l, kot: !cur.noKot);
     if (r == null || !mounted) return;
     await _amend((act) => act.cancelItem(cur, l, r.qty, r.reason), 'Cancelled ${r.qty}× ${l.item.name}');
   }
@@ -993,7 +1026,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
       await change(CaptainActions.of(context));
       if (!mounted) return;
       setState(() => openLine = null);
-      toast(context, '$done · KOT sent');
+      toast(context, o.noKot ? done : '$done · KOT sent');
     } on LinkError catch (e) {
       if (mounted) toast(context, e.message, error: true);
     }
@@ -1013,6 +1046,12 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     });
   }
 
+  /// This order's requests the counter hasn't accepted (or turned down).
+  List<KotRequest> _held(Store s, Order cur) => [
+        for (final r in s.kotRequests)
+          if (widget.ref.dineIn ? r.tableId == widget.ref.tableId && r.partyKey == widget.ref.partyKey : cur.id != 0 && r.orderId == cur.id) r
+      ];
+
   Future<void> back() async {
     if (cart.isNotEmpty) {
       final ok = await confirmDialog(context,
@@ -1021,7 +1060,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
     }
     if (!mounted) return;
     final cur = o;
-    if (adding && cur.lines.isNotEmpty) {
+    if (adding && (cur.lines.isNotEmpty || _held(StoreScope.read(context), cur).isNotEmpty)) {
       setState(() {
         cart.clear();
         qC.clear();
@@ -1065,7 +1104,8 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
         ? (o.lines.isEmpty ? 'New order' : '${elapsed(o.at)} · Running · ${inr(o.total)}')
         : '${t!.parties.length > 1 || t.free > 0 ? 'Shared · ${t.free} free' : '${t.seats} seats'} · ${o.lines.isEmpty ? 'New order' : 'Running · ${inr(o.total)}'}';
     final hasQ = q.isNotEmpty;
-    final browsing = adding || o.lines.isEmpty || cart.isNotEmpty;
+    final held = _held(s, o);
+    final browsing = adding || cart.isNotEmpty || (o.lines.isEmpty && held.isEmpty);
 
     return PopScope(
       canPop: false,
@@ -1096,7 +1136,11 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                         onDec: p.pax > 1 ? () => _paxTo(t!, p, p.pax - 1) : null,
                         onInc: () => _paxTo(t!, p, p.pax + 1),
                       ),
-                    if (isTA) const Pill('TAKEAWAY', bg: C.purpleTint, fg: C.purpleInk, weight: w6, pad: EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                    if (isTA) Pill(o.noKot ? 'BILL ONLY' : 'TAKEAWAY',
+                        bg: o.noKot ? C.amberTint : C.purpleTint,
+                        fg: o.noKot ? C.amberInk : C.purpleInk,
+                        weight: w6,
+                        pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
                   ]),
                   if (isTA) ...[
                     const SizedBox(height: 10),
@@ -1209,7 +1253,8 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
               ),
               Expanded(
                 child: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 120), children: [
-                  if (!browsing) ..._orderItems(),
+                  if (!browsing) for (final r in held) HeldCard(r),
+                  if (!browsing && o.lines.isNotEmpty) ..._orderItems(),
                   if (browsing) Padding(
                     padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                     child: Label(hasQ ? '${res.length} match${res.length == 1 ? '' : 'es'} · enter adds top result' : (subCat ?? cat)),
@@ -1400,7 +1445,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(color: C.blue, borderRadius: BorderRadius.circular(16)),
-                    child: Text('Review · KOT', style: ts(15, w: w5, c: Colors.white)),
+                    child: Text(o.noKot ? 'Review' : 'Review · KOT', style: ts(15, w: w5, c: Colors.white)),
                   ),
                 ]),
               ),
@@ -1409,7 +1454,8 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
         ),
       ]);
     }
-    if (o.lines.isEmpty || (focus.hasFocus && q.isNotEmpty)) return const SizedBox.shrink();
+    final s = StoreScope.of(context);
+    if ((o.lines.isEmpty && _held(s, o).isEmpty) || (focus.hasFocus && q.isNotEmpty)) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
@@ -1597,7 +1643,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
                   child: Row(children: [
-                    Expanded(child: Text('New KOT · ${s.labelOf(o)}', style: ts(20, w: w5))),
+                    Expanded(child: Text(o.noKot ? 'Bill only · no KOT' : 'New KOT · ${s.labelOf(o)}', style: ts(20, w: w5))),
                     OutlinedButton(
                       onPressed: () async {
                         Navigator.pop(ctx);
@@ -1659,7 +1705,7 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                       Btn.outline('Add more', height: 56, onTap: () => Navigator.pop(ctx)),
                       const SizedBox(width: 10),
                       Expanded(
-                          child: Btn('Send KOT to kitchen', expand: true, height: 56, fontSize: 16, onTap: () {
+                          child: Btn(o.noKot ? 'Send to counter to bill' : 'Send KOT to kitchen', expand: true, height: 56, fontSize: 16, onTap: () {
                         Navigator.pop(ctx);
                         sendKot();
                       })),
@@ -1669,6 +1715,25 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
               ]);
             }));
   }
+}
+
+/// Items sent to the counter that aren't on the order.
+class HeldCard extends StatelessWidget {
+  final KotRequest r;
+  const HeldCard(this.r, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: r.rejected ? C.redTint : C.amberTint, borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(r.rejected ? 'Not accepted by the counter' : 'Waiting for the counter',
+              style: ts(15, w: w6, c: r.rejected ? C.redInk : C.amberInk)),
+          const SizedBox(height: 4),
+          Text(r.summary, style: ts(14, c: C.ink2)),
+        ]),
+      );
 }
 
 /// Kitchen note for one cart line: the item's preset notes as tap-to-select tiles, plus free text.

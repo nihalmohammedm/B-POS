@@ -13,7 +13,8 @@ import 'item_amend.dart';
 import 'payment.dart';
 
 /// [Store.orderDrafts] key of the order screen opened on [target].
-String orderDraftKey(Order? target, bool fastBilling) => target != null ? 'order:${target.id}' : (fastBilling ? 'fast' : 'new');
+String orderDraftKey(Order? target, bool fastBilling, [bool billOnly = false]) =>
+    target != null ? 'order:${target.id}' : (billOnly ? 'bill' : fastBilling ? 'fast' : 'new');
 
 class OrderTakingScreen extends StatefulWidget {
   final Order? target;
@@ -25,7 +26,10 @@ class OrderTakingScreen extends StatefulWidget {
   /// Opened from Fast billing (counter sale, often back-filling bills): the parcel charge starts at
   /// ₹0 instead of the automatic ₹5 per item; staff type one only if wanted.
   final bool fastBilling;
-  const OrderTakingScreen({super.key, this.target, this.onDone, this.startType = OrderType.dineIn, this.fastBilling = false});
+  /// Counter billing with no KOT: takeaway only, paid and printed straight away.
+  final bool billOnly;
+  const OrderTakingScreen(
+      {super.key, this.target, this.onDone, this.startType = OrderType.dineIn, this.fastBilling = false, this.billOnly = false});
   @override
   State<OrderTakingScreen> createState() => _OrderTakingState();
 }
@@ -84,7 +88,8 @@ class _OrderTakingState extends State<OrderTakingScreen> {
 
   late final Store _store = StoreScope.read(context);
   /// Which [Store.orderDrafts] entry this screen is editing.
-  late String _draftKey = orderDraftKey(widget.target, widget.fastBilling);
+  late String _draftKey = orderDraftKey(widget.target, widget.fastBilling, widget.billOnly);
+  bool get _noKot => widget.billOnly || (widget.target?.noKot ?? false);
 
   void _saveDraft() => _store.saveDraft(
       _draftKey,
@@ -174,6 +179,7 @@ class _OrderTakingState extends State<OrderTakingScreen> {
   /// prefills the required name/address fields with it instead of leaving
   /// staff to type it every time — still editable for the rare non-Swiggy order.
   void _switchType(OrderType t) {
+    if (_noKot) return;
     type = t;
     existing = null;
     if (t == OrderType.delivery) {
@@ -276,6 +282,8 @@ class _OrderTakingState extends State<OrderTakingScreen> {
   Future<void> confirm({bool payNow = false}) async {
     final s = StoreScope.read(context);
     if (cart.isEmpty) return;
+    final noKot = _noKot;
+    if (noKot) payNow = false;
     Order o;
     if (type == OrderType.dineIn) {
       final p = tableId == null || partyKey == null ? null : s.party(tableId!, partyKey!);
@@ -295,7 +303,11 @@ class _OrderTakingState extends State<OrderTakingScreen> {
         return;
       }
       o = existing ?? s.draft(type);
-      if (existing == null && widget.fastBilling && type == OrderType.takeaway) o.fastBilled = true;
+      if (existing == null && noKot) {
+        o.noKot = true;
+      } else if (existing == null && widget.fastBilling && type == OrderType.takeaway) {
+        o.fastBilled = true;
+      }
       if (o.billed) {
         toast(context, o.isPaid ? 'Already paid · start a new takeaway order' : 'Bill already printed · reopen it first', error: true);
         return;
@@ -326,13 +338,19 @@ class _OrderTakingState extends State<OrderTakingScreen> {
         ..parcelPerItem = true
         ..parcelOverride = _parcelOverride;
     }
-    final ks = s.sendKot(o, cart);
+    final List<Kot> ks;
+    if (noKot) {
+      s.addWithoutKot(o, cart);
+      ks = const [];
+    } else {
+      ks = s.sendKot(o, cart);
+    }
     final kotData = [for (final k in ks) ReceiptData.kot(s, o, k)];
     // Takeaway hands the guest a bill with the order: paid invoice if they paid
     // now, otherwise the unpaid bill (it then waits on the Payments page).
     final billNo = pays != null
         ? s.prepay(o, pays)
-        : (type == OrderType.takeaway && s.printLayout.takeawayBillWithKot ? s.printBill(o) : null);
+        : (!noKot && type == OrderType.takeaway && s.printLayout.takeawayBillWithKot ? s.printBill(o) : null);
     if (_sheetOpen) Navigator.of(context).pop();
     setState(() {
       cart.clear();
@@ -344,12 +362,17 @@ class _OrderTakingState extends State<OrderTakingScreen> {
       addrC.clear();
     });
     // Sent from "Add items": the screen is a new order again, so show any cart left there.
-    final base = orderDraftKey(null, widget.fastBilling);
+    final base = orderDraftKey(null, widget.fastBilling, widget.billOnly);
     if (_draftKey != base) {
       _draftKey = base;
       if (_store.orderDrafts.containsKey(base)) setState(_restoreDraft);
     }
     widget.onDone?.call();
+    // Nothing for the kitchen, so go straight to taking the money; cancelling leaves it under Orders.
+    if (noKot) {
+      if (mounted) await settleFlow(context, o);
+      return;
+    }
     final kotsOk = await printKotsWithToast(context, s, kotData);
     if (billNo == null || !mounted) return;
     try {
@@ -999,15 +1022,16 @@ class _OrderTakingState extends State<OrderTakingScreen> {
             Row(children: [
               Text('Current order', style: ts(d ? 16 : 20, w: w5)),
               const Spacer(),
-              Pill('KOT #${s.nextKotNo}', bg: Colors.white, border: C.line),
+              Pill(_noKot ? 'No KOT' : 'KOT #${s.nextKotNo}', bg: _noKot ? C.amberTint : Colors.white, border: C.line),
             ]),
             SizedBox(height: gap),
-            Seg<OrderType>(
-              expand: true,
-              items: const [(OrderType.dineIn, 'Dine in'), (OrderType.takeaway, 'Takeaway'), (OrderType.delivery, 'Delivery')],
-              value: type,
-              onChanged: (v) => setState(() => _switchType(v)),
-            ),
+            if (!_noKot)
+              Seg<OrderType>(
+                expand: true,
+                items: const [(OrderType.dineIn, 'Dine in'), (OrderType.takeaway, 'Takeaway'), (OrderType.delivery, 'Delivery')],
+                value: type,
+                onChanged: (v) => setState(() => _switchType(v)),
+              ),
             SizedBox(height: gap),
             _typeFields(s),
           ]),
@@ -1071,10 +1095,10 @@ class _OrderTakingState extends State<OrderTakingScreen> {
               Btn.outline('Clear', height: d ? 42 : 52, onTap: cart.isEmpty ? null : () => setState(cart.clear)),
               const SizedBox(width: 10),
               Expanded(
-                  child: Btn(height: d ? 42 : 52, type == OrderType.takeaway && s.printLayout.takeawayBillWithKot ? 'Print KOT + Bill' : 'Confirm & Print KOT', icon: Icons.print_outlined, expand: true, onTap: cart.isEmpty ? null : confirm)),
+                  child: Btn(height: d ? 42 : 52, _noKot ? 'Bill & take payment' : type == OrderType.takeaway && s.printLayout.takeawayBillWithKot ? 'Print KOT + Bill' : 'Confirm & Print KOT', icon: Icons.print_outlined, expand: true, onTap: cart.isEmpty ? null : confirm)),
             ]),
             // Optional for takeaway: collect now, or leave it for hand-over.
-            if (type == OrderType.takeaway) ...[
+            if (type == OrderType.takeaway && !_noKot) ...[
               SizedBox(height: d ? 6 : 10),
               Builder(builder: (_) {
                 final prior = existing?.liveLines ?? const <OrderLine>[];

@@ -71,6 +71,24 @@ class _CaptainsScreenState extends State<CaptainsScreen> {
                     constraints: const BoxConstraints(maxWidth: 680),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       _status(s),
+                      const SizedBox(height: 16),
+                      Panel(
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('Accept captain orders at the counter', style: ts(16, w: w5)),
+                              const SizedBox(height: 4),
+                              Text(
+                                  s.approveCaptainKots
+                                      ? 'A captain\'s items wait here. The KOT prints after someone taps Accept.'
+                                      : 'Off · a captain\'s KOT goes straight to the kitchen.',
+                                  style: ts(13, c: C.ink2, h: 1.4)),
+                            ]),
+                          ),
+                          const SizedBox(width: 12),
+                          Toggle(value: s.approveCaptainKots, onChanged: s.setApproveCaptainKots),
+                        ]),
+                      ),
                       if (offer != null && !offer.expired) ...[const SizedBox(height: 16), _pairing(s, offer)],
                       const SizedBox(height: 16),
                       _devices(s),

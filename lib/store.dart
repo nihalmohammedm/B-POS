@@ -364,6 +364,14 @@ class Store extends ChangeNotifier {
     } catch (_) {
       // Corrupt value: BOPS still has everything already sent.
     }
+    approveCaptainKots = await _getSetting('approveCaptainKots') == '1';
+    try {
+      kotRequests.addAll([
+        for (final e in jsonDecode(await _getSetting('kotRequests') ?? '[]') as List) KotRequest.fromJson(e as Map<String, dynamic>)
+      ]);
+    } catch (_) {
+      // Corrupt value: the captain sends those items again.
+    }
     final draftStr = await _getSetting('orderDrafts');
     if (draftStr != null) {
       try {
@@ -1435,6 +1443,84 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- captain orders held for the counter ----------
+
+  /// When on, a captain's items wait here and print only once the counter accepts them.
+  bool approveCaptainKots = false;
+  final List<KotRequest> kotRequests = [];
+  /// How long a turned-down request stays visible to the captain.
+  static const rejectedShowFor = Duration(minutes: 20);
+
+  Future<void> setApproveCaptainKots(bool on) async {
+    approveCaptainKots = on;
+    notifyListeners();
+    await _setSetting('approveCaptainKots', on ? '1' : '0');
+  }
+
+  Future<void> _saveKotRequests() => _setSetting('kotRequests', jsonEncode([for (final r in kotRequests) r.toJson()]));
+
+  void _kotRequestsChanged() {
+    final old = DateTime.now().subtract(rejectedShowFor);
+    kotRequests.removeWhere((r) => r.rejected && r.rejectedAt!.isBefore(old));
+    unawaited(_saveKotRequests());
+    notifyListeners();
+  }
+
+  void addKotRequest(KotRequest r) {
+    kotRequests.add(r);
+    _kotRequestsChanged();
+  }
+
+  void rejectKotRequest(String id) {
+    final i = kotRequests.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    kotRequests[i] = kotRequests[i].copyWith(rejectedAt: DateTime.now());
+    _kotRequestsChanged();
+  }
+
+  /// Puts a held request on its order and returns the KOTs to print, or why it can't.
+  ({String? error, Order? order, List<Kot> kots}) acceptKotRequest(String id) {
+    ({String? error, Order? order, List<Kot> kots}) no(String e) => (error: e, order: null, kots: const []);
+    final r = kotRequests.where((x) => x.id == id && !x.rejected).firstOrNull;
+    if (r == null) return no('That request is already dealt with');
+
+    final lines = <OrderLine>[];
+    for (final l in r.lines) {
+      // The live item carries tax and MRP flags the saved line doesn't.
+      final m = menu.where((x) => x.id == l.item.id).firstOrNull;
+      if (m == null) return no('${l.item.name} is no longer on the menu · reject this');
+      final off = offReason(m);
+      if (off != null) return no('${m.name}: $off · reject this or turn it on');
+      lines.add(OrderLine(
+          item: m, variant: l.variant, addons: [...l.addons], qty: l.qty, note: l.note, kotGroup: l.kotGroup, unitPrice: l.unitPrice));
+    }
+
+    final Order o;
+    if (r.tableId != null) {
+      final t = tables.where((x) => x.id == r.tableId).firstOrNull;
+      final p = t == null ? null : party(t.id, r.partyKey!);
+      if (t == null || p == null) return no('Nobody is seated there now · reject this');
+      if (orderOfParty(t, p)?.billed == true) return no('A bill is printed · reopen it first');
+      o = ensurePartyOrder(t, p, server: r.captain);
+    } else {
+      if (r.orderId != null) {
+        final running = orderById(r.orderId!);
+        if (running == null) return no('That order is closed · reject this');
+        o = running;
+      } else {
+        o = draft(OrderType.takeaway, server: r.captain);
+      }
+      if (o.billed) return no('A bill is printed · reopen it first');
+      o
+        ..customer = r.customer
+        ..phone = r.phone;
+    }
+    kotRequests.removeWhere((x) => x.id == id);
+    final ks = sendKot(o, lines);
+    _kotRequestsChanged();
+    return (error: null, order: o, kots: ks);
+  }
+
   /// KOTs a kitchen display marked ready, for the counter; newest last.
   final List<ServedNotice> servedNotices = [];
 
@@ -1505,6 +1591,7 @@ class Store extends ChangeNotifier {
         'nextKot': _kotSeq + 1,
         'nextTa': _taSeq + 1,
         'billRequests': billRequests.map((r) => r.orderId).toList(),
+        'kotRequests': [for (final r in kotRequests) r.toJson()],
         'cancelReasons': cancelReasons,
         'kots': kitchenKots.map((k) => k.toJson()).toList(),
       };
@@ -1559,6 +1646,9 @@ class Store extends ChangeNotifier {
     _taSeq = ((j['nextTa'] as num?) ?? 1).toInt() - 1;
     cancelReasons = (j['cancelReasons'] as List?)?.cast<String>() ?? cancelReasons;
     requestedBills = {...(j['billRequests'] as List? ?? []).map((e) => (e as num).toInt())};
+    kotRequests
+      ..clear()
+      ..addAll((j['kotRequests'] as List? ?? []).map((e) => KotRequest.fromJson(e as Map<String, dynamic>)));
     kots
       ..clear()
       ..addAll((j['kots'] as List? ?? []).map((e) => Kot.fromJson(e as Map<String, dynamic>)));
@@ -1901,6 +1991,8 @@ class Store extends ChangeNotifier {
     billRequests.clear();
     orderDrafts.clear();
     await _saveDrafts();
+    kotRequests.clear();
+    await _saveKotRequests();
     reportSources = [];
     dayClosings.clear();
     await _saveClosings();
@@ -2392,6 +2484,7 @@ class Store extends ChangeNotifier {
   bool freeParty(TableModel t, Party p) {
     final o = orderOfParty(t, p);
     if (o != null && o.liveLines.isNotEmpty) return false;
+    if (kotRequests.any((r) => !r.rejected && r.tableId == t.id && r.partyKey == p.key)) return false;
     if (o != null) {
       orders.remove(o);
       kots.removeWhere((k) => k.orderId == o.id);
@@ -2494,6 +2587,14 @@ class Store extends ChangeNotifier {
   }
 
   void _retargetDrafts(String fromTable, String fromKey, String toTable, String toKey) {
+    var held = false;
+    for (var i = 0; i < kotRequests.length; i++) {
+      if (kotRequests[i].tableId == fromTable && kotRequests[i].partyKey == fromKey) {
+        kotRequests[i] = kotRequests[i].copyWith(tableId: toTable, partyKey: toKey);
+        held = true;
+      }
+    }
+    if (held) unawaited(_saveKotRequests());
     for (final e in orderDrafts.entries.toList()) {
       if (e.value.tableId == fromTable && e.value.partyKey == fromKey) saveDraft(e.key, e.value.at(toTable, toKey));
     }
@@ -2564,16 +2665,33 @@ class Store extends ChangeNotifier {
 
   List<Order> get activeOrders => orders.where((o) => o.lines.isNotEmpty).toList()..sort((a, b) => a.at.compareTo(b.at));
 
-  List<Kot> sendKot(Order o, List<OrderLine> lines) {
-    if (!orders.contains(o)) {
-      o.id = ++_orderSeq;
-      if (o.type == OrderType.takeaway) {
-        o.token = 'Counter ${++_taSeq}';
-      } else if (o.type == OrderType.delivery) {
-        o.token = '#${o.id}';
-      }
-      orders.add(o);
+  /// Numbers a new order the first time items go on it.
+  void _openOrder(Order o) {
+    if (orders.contains(o)) return;
+    o.id = ++_orderSeq;
+    if (o.type == OrderType.takeaway) {
+      o.token = 'Counter ${++_taSeq}';
+    } else if (o.type == OrderType.delivery) {
+      o.token = '#${o.id}';
     }
+    orders.add(o);
+  }
+
+  /// Bill only: puts [lines] on the order as already handed over. No KOT, no kitchen.
+  void addWithoutKot(Order o, List<OrderLine> lines) {
+    _openOrder(o);
+    for (final l in lines) {
+      o.lines.add(l.copy()
+        ..state = LineState.served
+        ..kotNo = null);
+      final st = stock[l.item.id];
+      if (st != null) stock[l.item.id] = math.max(0, st - l.qty);
+    }
+    notifyListeners();
+  }
+
+  List<Kot> sendKot(Order o, List<OrderLine> lines) {
+    _openOrder(o);
     // One order can need several kitchen sections: one KOT (and number) per KOT group.
     final at = DateTime.now();
     final out = <Kot>[];
@@ -2873,11 +2991,12 @@ class Store extends ChangeNotifier {
       final extra = updated.qty - l.activeQty;
       if (extra == 0) return const [];
       if (extra < 0) return cancelItem(o, l, -extra, reason, by: by);
-      return sendKot(o, [
-        updated.copy()
-          ..qty = extra
-          ..cancelledQty = 0
-      ]);
+      final more = updated.copy()
+        ..qty = extra
+        ..cancelledQty = 0;
+      if (!o.noKot) return sendKot(o, [more]);
+      addWithoutKot(o, [more]);
+      return const [];
     }
     return _amend(o, [(l, l.activeQty)], updated, reason, by);
   }
@@ -2903,6 +3022,30 @@ class Store extends ChangeNotifier {
       for (final (l, qty) in cancel)
         if (math.min(qty, l.activeQty) > 0) (l, math.min(qty, l.activeQty))
     ];
+    // The kitchen never had these, so the change is recorded without a KOT.
+    if (o.noKot) {
+      for (final (l, n) in cuts) {
+        l.cancelledQty += n;
+        o.cancellations.add(ItemCancellation(
+            itemName: l.item.name,
+            optText: l.optText,
+            qty: n,
+            unitPrice: l.unit,
+            reason: reason,
+            by: by,
+            kotNo: 0,
+            at: at,
+            lineIndex: o.lines.indexOf(l)));
+        final st = stock[l.item.id];
+        if (st != null) stock[l.item.id] = st + n;
+      }
+      if (replacement != null) {
+        addWithoutKot(o, [replacement.copy()..cancelledQty = 0]);
+      } else {
+        notifyListeners();
+      }
+      return const [];
+    }
     // Each kitchen section hears only about its own items.
     final groups = <String?>{
       ...[for (final (l, _) in cuts) l.kotGroup],

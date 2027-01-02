@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../link/captain_link.dart';
+import '../link/link_models.dart';
 import '../models.dart';
 import '../store.dart';
 import '../widgets/common.dart';
@@ -11,11 +12,16 @@ import '../widgets/common.dart';
 class OrderRef {
   final String? tableId, partyKey;
   final int? orderId;
-  const OrderRef.party(String this.tableId, String this.partyKey) : orderId = null;
+  /// A new counter sale the kitchen never hears about.
+  final bool billOnly;
+  const OrderRef.party(String this.tableId, String this.partyKey)
+      : orderId = null,
+        billOnly = false;
   const OrderRef.order(int this.orderId)
       : tableId = null,
-        partyKey = null;
-  const OrderRef.newTakeaway()
+        partyKey = null,
+        billOnly = false;
+  const OrderRef.newTakeaway({this.billOnly = false})
       : tableId = null,
         partyKey = null,
         orderId = null;
@@ -26,7 +32,9 @@ class SentKot {
   final int orderId;
   final List<int> kots;
   final String label;
-  const SentKot(this.orderId, this.kots, this.label);
+  /// Waiting for the counter to accept: no KOT yet.
+  final bool held;
+  const SentKot(this.orderId, this.kots, this.label, {this.held = false});
 }
 
 /// Everything a captain can change. On a paired phone each call is a request
@@ -100,6 +108,7 @@ class RemoteCaptainActions implements CaptainActions {
       'req': '${DateTime.now().microsecondsSinceEpoch}-${lines.length}',
       if (ref.dineIn) ...{'table': ref.tableId, 'party': ref.partyKey},
       if (!ref.dineIn && ref.orderId != null) 'orderId': ref.orderId,
+      if (ref.billOnly) 'noKot': true,
       'customer': customer,
       'phone': phone,
       'lines': [
@@ -116,7 +125,8 @@ class RemoteCaptainActions implements CaptainActions {
           }
       ],
     });
-    return SentKot((r['orderId'] as num).toInt(), [for (final k in r['kots'] as List) (k as num).toInt()], r['label'] as String? ?? '');
+    return SentKot((r['orderId'] as num).toInt(), [for (final k in r['kots'] as List) (k as num).toInt()], r['label'] as String? ?? '',
+        held: r['held'] == true);
   }
 
   /// Names the line by position, with what this phone saw, so the POS can refuse a stale one.
@@ -191,10 +201,11 @@ class LocalCaptainActions implements CaptainActions {
   @override
   Future<SentKot> sendKot(OrderRef ref, List<OrderLine> lines, {String customer = '', String phone = ''}) async {
     Order o;
+    final hold = s.approveCaptainKots;
     if (ref.dineIn) {
       final t = s.table(ref.tableId!);
       final p = s.party(t.id, ref.partyKey!) ?? (throw LinkError('That party is no longer seated'));
-      o = s.ensurePartyOrder(t, p, server: name);
+      o = hold ? s.orderOfParty(t, p) ?? s.draft(OrderType.dineIn, server: name) : s.ensurePartyOrder(t, p, server: name);
     } else {
       o = (ref.orderId == null ? null : s.orderById(ref.orderId!)) ?? s.draft(OrderType.takeaway, server: name);
       o
@@ -202,6 +213,25 @@ class LocalCaptainActions implements CaptainActions {
         ..phone = phone;
     }
     if (o.billed) throw LinkError('Bill printed · reopen it first');
+    if (o.noKot || ref.billOnly) {
+      o.noKot = true;
+      s.addWithoutKot(o, lines);
+      s.requestBill(o, name);
+      return SentKot(o.id, const [], s.labelOf(o));
+    }
+    if (hold) {
+      s.addKotRequest(KotRequest(
+          id: newToken(6),
+          captain: name,
+          tableId: ref.tableId,
+          partyKey: ref.partyKey,
+          orderId: ref.dineIn || o.id == 0 ? null : o.id,
+          customer: customer,
+          phone: phone,
+          lines: lines,
+          at: DateTime.now()));
+      return SentKot(o.id, const [], '', held: true);
+    }
     final ks = s.sendKot(o, lines);
     return SentKot(o.id, [for (final k in ks) k.no], s.labelOf(o));
   }

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:BPOS/captain/captain.dart';
+import 'package:BPOS/captain/captain_actions.dart';
 import 'package:BPOS/captain/pair_screen.dart';
 import 'package:BPOS/link/captain_link.dart';
 import 'package:BPOS/link/pos_host.dart';
@@ -248,6 +249,49 @@ void main() {
     await settle(800);
     expect(pos.table('T3').parties, isEmpty);
     expect(pos.orders.single.tableId, 'T2');
+
+    // With approval on, a captain's items wait at the counter: no KOT until accepted.
+    await t.runAsync(() async => pos.setApproveCaptainKots(true));
+    await settle(600);
+    final kotsBefore = pos.kots.length, itemsBefore = pos.orders.single.itemCount;
+    await t.runAsync(() async {
+      final table = cap.tables.firstWhere((x) => x.id == 'T2');
+      final line = OrderLine(item: cap.menu.first, qty: 2);
+      final sent = await RemoteCaptainActions(link).sendKot(OrderRef.party('T2', table.parties.first.key), [line]);
+      expect(sent.held, isTrue);
+      expect(sent.kots, isEmpty);
+    });
+    await settle(600);
+    expect(pos.kots.length, kotsBefore);
+    expect(cap.kotRequests.single.count, 2, reason: 'the captain sees it waiting');
+    final accepted = pos.acceptKotRequest(pos.kotRequests.single.id);
+    expect(accepted.error, isNull);
+    expect(accepted.kots.single.lines.single.qty, 2);
+    expect(pos.orders.single.itemCount, itemsBefore + 2);
+    expect(pos.kotRequests, isEmpty);
+
+    // Edit can't be used to slip extra units past the counter.
+    await settle(600);
+    await t.runAsync(() async {
+      final order = cap.orders.single;
+      final line = order.lines.firstWhere((l) => l.activeQty > 0);
+      await expectLater(
+          RemoteCaptainActions(link).editItem(order, line, line.copy()..qty = line.activeQty + 1, ''), throwsA(isA<LinkError>()));
+    });
+
+    // Bill only: no KOT and no approval, and the counter is asked to take the money.
+    final kotsNow = pos.kots.length;
+    await t.runAsync(() async {
+      final sent = await RemoteCaptainActions(link)
+          .sendKot(const OrderRef.newTakeaway(billOnly: true), [OrderLine(item: cap.menu.first)]);
+      expect(sent.held, isFalse);
+      expect(sent.kots, isEmpty);
+      final sale = pos.orderById(sent.orderId)!;
+      expect(sale.noKot, isTrue);
+      expect(pos.billRequests.any((r) => r.orderId == sale.id), isTrue);
+    });
+    expect(pos.kots.length, kotsNow);
+    expect(pos.kotRequests, isEmpty);
 
     await t.pump(const Duration(seconds: 5)); // let toasts and debounced saves finish
     await t.runAsync(() async {

@@ -632,6 +632,72 @@ class Refund {
 
 /// The unsent "Current order" of one order screen, kept so that leaving the page
 /// doesn't lose it. Removed once sent to the kitchen or cleared.
+/// A captain's new items waiting for the counter to accept them; no KOT exists yet.
+class KotRequest {
+  final String id, captain;
+  /// Dine-in: the party. Otherwise [orderId] of a running counter sale, or neither for a new one.
+  final String? tableId, partyKey;
+  final int? orderId;
+  final String customer, phone;
+  final List<OrderLine> lines;
+  final DateTime at;
+  /// Set once the counter turns it down, so the captain hears about it.
+  final DateTime? rejectedAt;
+  const KotRequest({
+    required this.id,
+    required this.captain,
+    this.tableId,
+    this.partyKey,
+    this.orderId,
+    this.customer = '',
+    this.phone = '',
+    required this.lines,
+    required this.at,
+    this.rejectedAt,
+  });
+
+  bool get rejected => rejectedAt != null;
+  int get count => lines.fold<int>(0, (a, l) => a + l.qty);
+  String get summary => lines.map((l) => '${l.qty}× ${l.item.name}${l.optText.isEmpty ? '' : ' (${l.optText})'}').join(', ');
+
+  KotRequest copyWith({String? tableId, String? partyKey, DateTime? rejectedAt}) => KotRequest(
+      id: id,
+      captain: captain,
+      tableId: tableId ?? this.tableId,
+      partyKey: partyKey ?? this.partyKey,
+      orderId: orderId,
+      customer: customer,
+      phone: phone,
+      lines: lines,
+      at: at,
+      rejectedAt: rejectedAt ?? this.rejectedAt);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'captain': captain,
+        'tableId': tableId,
+        'partyKey': partyKey,
+        'orderId': orderId,
+        'customer': customer,
+        'phone': phone,
+        'lines': [for (final l in lines) l.toJson()],
+        'at': at.toIso8601String(),
+        'rejectedAt': rejectedAt?.toIso8601String(),
+      };
+
+  factory KotRequest.fromJson(Map<String, dynamic> j) => KotRequest(
+      id: j['id'] as String,
+      captain: j['captain'] as String? ?? '',
+      tableId: j['tableId'] as String?,
+      partyKey: j['partyKey'] as String?,
+      orderId: j['orderId'] as int?,
+      customer: j['customer'] as String? ?? '',
+      phone: j['phone'] as String? ?? '',
+      lines: [for (final l in j['lines'] as List? ?? const []) OrderLine.fromJson(l as Map<String, dynamic>)],
+      at: DateTime.parse(j['at'] as String),
+      rejectedAt: DateTime.tryParse(j['rejectedAt'] as String? ?? ''));
+}
+
 class OrderDraft {
   final OrderType type;
   final String? tableId, partyKey;
@@ -721,7 +787,9 @@ class Order {
   String token;
   /// Created through Fast billing (counter sale, no table). Stays flagged after being assigned to a table.
   bool fastBilled = false;
-  String get kindLabel => fastBilled && type == OrderType.takeaway ? 'Fast billed' : type.label;
+  /// Billed straight off the counter: nothing on it ever goes to the kitchen.
+  bool noKot = false;
+  String get kindLabel => noKot ? 'Bill only' : fastBilled && type == OrderType.takeaway ? 'Fast billed' : type.label;
   String customer, phone, address;
   final DateTime at;
   final List<OrderLine> lines = [];
@@ -838,6 +906,7 @@ class Order {
         'at': at.toIso8601String(),
         'pax': pax,
         'fastBilled': fastBilled,
+        'noKot': noKot,
         'billed': billed,
         'held': held,
         'heldAt': heldAt?.toIso8601String(),
@@ -880,6 +949,7 @@ class Order {
       payNote: j['payNote'] as String? ?? 'Unpaid',
     )
       ..fastBilled = j['fastBilled'] as bool? ?? false
+      ..noKot = j['noKot'] as bool? ?? false
       ..billed = j['billed'] as bool? ?? false
       ..held = j['held'] as bool? ?? false
       ..heldAt = DateTime.tryParse(j['heldAt'] as String? ?? '')

@@ -375,17 +375,23 @@ class PosHost {
     if (req != null && _done.containsKey(req)) return _done[req]!;
 
     // Resolve the order: a seated party, an existing order, or a new takeaway.
+    // Held requests must not open an order yet: nothing is on it until the counter accepts.
+    final hold = s.approveCaptainKots;
     Order o;
+    Party? seated;
     if (a['table'] != null) {
       final t = s.tables.where((x) => x.id == a['table']).firstOrNull ?? (throw LinkRefused('Table ${a['table']} is not on the POS'));
       final p = s.party(t.id, a['party'] as String? ?? '') ?? (throw LinkRefused('That party is no longer seated at ${t.id}'));
-      o = s.ensurePartyOrder(t, p, server: d.name);
+      seated = p;
+      o = hold ? s.orderOfParty(t, p) ?? s.draft(OrderType.dineIn, server: d.name) : s.ensurePartyOrder(t, p, server: d.name);
     } else if (a['orderId'] != null) {
       o = s.orderById((a['orderId'] as num).toInt()) ?? (throw LinkRefused('That order is closed on the POS'));
     } else {
       o = s.draft(OrderType.takeaway, server: d.name);
     }
     if (o.billed) throw LinkRefused(o.isPaid ? 'Already paid · start a new order' : 'Bill printed · reopen it first');
+    // Bill only: a counter sale the kitchen never hears about, so there's no KOT to approve either.
+    final noKot = o.noKot || (a['noKot'] == true && o.type == OrderType.takeaway && o.id == 0);
 
     // Rebuild lines from the POS's own menu: its prices and KOT routing win.
     final lines = <OrderLine>[];
@@ -416,13 +422,41 @@ class PosHost {
       }
     }
     if (lines.isEmpty) throw LinkRefused('No items to send');
+    if (hold && !noKot) {
+      final dineIn = seated != null;
+      s.addKotRequest(KotRequest(
+        id: newToken(6),
+        captain: d.name,
+        tableId: dineIn ? a['table'] as String : null,
+        partyKey: dineIn ? seated.key : null,
+        orderId: dineIn || o.id == 0 ? null : o.id,
+        customer: a['customer'] as String? ?? o.customer,
+        phone: a['phone'] as String? ?? o.phone,
+        lines: lines,
+        at: DateTime.now(),
+      ));
+      final res = <String, dynamic>{'orderId': o.id, 'kots': <int>[], 'label': '', 'held': true};
+      if (req != null) {
+        _done[req] = res;
+        if (_done.length > 300) _done.remove(_done.keys.first);
+      }
+      return res;
+    }
     if (o.type != OrderType.dineIn) {
       o
         ..customer = a['customer'] as String? ?? o.customer
         ..phone = a['phone'] as String? ?? o.phone;
     }
 
-    final ks = s.sendKot(o, lines);
+    final List<Kot> ks;
+    if (noKot) {
+      o.noKot = true;
+      s.addWithoutKot(o, lines);
+      s.requestBill(o, d.name); // the counter takes the money
+      ks = const [];
+    } else {
+      ks = s.sendKot(o, lines);
+    }
     final res = {'orderId': o.id, 'kots': [for (final k in ks) k.no], 'label': s.labelOf(o)};
     if (req != null) {
       _done[req] = res;
@@ -474,6 +508,9 @@ class PosHost {
       // Anything new to cook has to still be on sale.
       final off = m == null ? null : s.offReason(m);
       if (off != null && (!sameOptions || note != l.note || qty > l.activeQty)) throw LinkRefused('${l.item.name}: $off');
+      if (s.approveCaptainKots && !o.noKot && qty > l.activeQty) {
+        throw LinkRefused('The counter accepts new items · use Add new items for extra ones');
+      }
       final reduces = !l.sameConfig(u) || qty < l.activeQty;
       if (reduces && reason.isEmpty) throw LinkRefused('Pick a reason');
       ks = s.editItem(o, l, u, reason, by: d.name);

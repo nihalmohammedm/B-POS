@@ -130,4 +130,42 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
     FlutterError.onError = onError;
   });
+
+  testWidgets('Bill only goes from items to payment without a KOT', (t) async {
+    final onError = FlutterError.onError;
+    FlutterError.onError = (d) {
+      if (!d.toString().contains('overflowed')) onError?.call(d);
+    };
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    await t.binding.setSurfaceSize(const Size(1400, 900));
+    late Store store;
+    await t.runAsync(() async {
+      store = Store()..backofficeUrl = noBackend;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+    store.menu
+      ..clear()
+      ..add(MenuItem(id: 'w1', code: '001', cat: 'Drinks', name: 'Water', price: 20, veg: true));
+    store.categories = ['Drinks'];
+    await t.pumpWidget(StoreScope(store: store, child: MaterialApp(theme: buildTheme(), home: const PosShell())));
+    await t.pump();
+
+    await t.tap(find.text('Bill only'));
+    await t.pumpAndSettle();
+    expect(find.text('Dine in'), findsNothing);
+    await t.tap(find.text('Water').first);
+    await t.pump();
+    await t.tap(find.text('Bill & take payment'));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('Settle payment'), findsOneWidget);
+    expect(store.kots, isEmpty);
+    expect(store.orders.single.noKot, isTrue);
+
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpWidget(const SizedBox());
+    store.dispose();
+    debugDefaultTargetPlatformOverride = null;
+    FlutterError.onError = onError;
+  });
 }

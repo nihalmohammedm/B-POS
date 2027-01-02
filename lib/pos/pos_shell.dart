@@ -37,6 +37,8 @@ class _PosShellState extends State<PosShell> {
   OrderType _startType = OrderType.dineIn;
   /// The open order screen came from Fast billing: no automatic parcel charge.
   bool _fast = false;
+  /// The open order screen is Bill only (no KOT); it behaves like Fast billing otherwise.
+  bool _billOnly = false;
   int _gen = 0;
   StreamSubscription<(String, bool)>? _notices;
   int _requestsSeen = 0;
@@ -53,7 +55,7 @@ class _PosShellState extends State<PosShell> {
     _notices = s.notices.listen((n) {
       if (mounted) toast(context, n.$1, error: n.$2);
     });
-    _requestsSeen = s.billRequests.length;
+    _requestsSeen = s.billRequests.length + s.kotRequests.where((r) => !r.rejected).length;
     _webSeen = s.webOrders.length;
     s.pollWebOrders();
     _lastServed = s.servedNotices.isEmpty ? null : s.servedNotices.last.id;
@@ -141,6 +143,48 @@ class _PosShellState extends State<PosShell> {
   }
 
   /// "Arun is asking for the bill · Table 12" with Print bill / Dismiss.
+  Future<void> _acceptKots(Store s, KotRequest r) async {
+    final res = s.acceptKotRequest(r.id);
+    if (res.error != null) {
+      toast(context, res.error!, error: true);
+      return;
+    }
+    await printKotsWithToast(context, s, [for (final k in res.kots) ReceiptData.kot(s, res.order!, k)]);
+  }
+
+  /// A captain's items held until the counter accepts them.
+  Widget _kotRequest(Store s, KotRequest r) {
+    final t = r.tableId == null ? null : s.tables.where((x) => x.id == r.tableId).firstOrNull;
+    final o = r.orderId == null ? null : s.orderById(r.orderId!);
+    final where = r.tableId != null
+        ? 'Table ${t == null ? r.tableId : s.partyLabel(t, r.partyKey!)}'
+        : o?.token ?? 'New counter sale';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      decoration: BoxDecoration(color: C.blue, borderRadius: BorderRadius.circular(18)),
+      child: Row(children: [
+        const Icon(Icons.soup_kitchen_outlined, color: Colors.white),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${r.captain} wants to send ${r.count} item${r.count == 1 ? '' : 's'} · $where · ${elapsed(r.at)} ago',
+                style: ts(16, w: w6, c: Colors.white)),
+            Text(r.summary, maxLines: 3, overflow: TextOverflow.ellipsis, style: ts(13, c: const Color(0xEEFFFFFF))),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Btn('Accept', icon: Icons.check, height: 44, bg: Colors.white, fg: C.ink, onTap: () => _acceptKots(s, r)),
+        const SizedBox(width: 8),
+        RoundIcon(Icons.close, size: 40, bg: const Color(0x33FFFFFF), fg: Colors.white, border: null, tooltip: 'Reject', onTap: () async {
+          final ok = await confirmDialog(context,
+              title: 'Reject ${r.captain}\'s items?', body: '$where · ${r.summary}', ok: 'Reject', okColor: C.red);
+          if (ok) s.rejectKotRequest(r.id);
+        }),
+      ]),
+    );
+  }
+
   Widget _billRequest(Store s, BillRequest r) {
     final o = s.orderById(r.orderId);
     return Container(
@@ -203,6 +247,7 @@ class _PosShellState extends State<PosShell> {
         target = o;
         _startType = o.type;
         _fast = false;
+        _billOnly = false;
         tab = 0;
         _gen++;
       });
@@ -213,6 +258,17 @@ class _PosShellState extends State<PosShell> {
         target = null;
         _startType = OrderType.takeaway;
         _fast = true;
+        _billOnly = false;
+        tab = 0;
+        _gen++;
+      });
+
+  /// Like Fast billing, but nothing is sent to the kitchen.
+  void billOnly() => setState(() {
+        target = null;
+        _startType = OrderType.takeaway;
+        _fast = true;
+        _billOnly = true;
         tab = 0;
         _gen++;
       });
@@ -249,15 +305,17 @@ class _PosShellState extends State<PosShell> {
   Widget build(BuildContext context) {
     final s = StoreScope.of(context);
     // A new bill request: an audible nudge for the cashier.
-    if (s.billRequests.length > _requestsSeen) SystemSound.play(SystemSoundType.alert);
-    _requestsSeen = s.billRequests.length;
+    final held = [for (final r in s.kotRequests) if (!r.rejected) r];
+    final asking = s.billRequests.length + held.length;
+    if (asking > _requestsSeen) SystemSound.play(SystemSoundType.alert);
+    _requestsSeen = asking;
     if (s.webOrders.length > _webSeen) SystemSound.play(SystemSoundType.alert);
     _webSeen = s.webOrders.length;
     final served = s.servedNotices.where((n) => s.orderById(n.orderId) != null).toList();
     if (served.isNotEmpty && served.last.id != _lastServed) SystemSound.play(SystemSoundType.alert);
     _lastServed = served.isEmpty ? null : served.last.id;
     final body = switch (tab) {
-      0 => OrderTakingScreen(key: ValueKey('ot$_gen'), target: target, startType: _startType, fastBilling: _fast, onDone: () => target = null),
+      0 => OrderTakingScreen(key: ValueKey('ot$_gen'), target: target, startType: _startType, fastBilling: _fast, billOnly: _billOnly, onDone: () => target = null),
       1 => TablesScreen(onAddItems: openOrderTaking),
       2 => OrdersScreen(onAddItems: openOrderTaking),
       3 => PaymentsScreen(onAddItems: openOrderTaking),
@@ -266,12 +324,13 @@ class _PosShellState extends State<PosShell> {
     // Returning to "New order" resumes the screen left with unsent items; tapping it
     // again while there goes to the plain new order (which keeps its own cart).
     void go(int v) => setState(() {
-          final resume = tab != 0 && s.orderDrafts.containsKey(orderDraftKey(target, _fast));
+          final resume = tab != 0 && s.orderDrafts.containsKey(orderDraftKey(target, _fast, _billOnly));
           if (v == 0 && !resume) {
             if (target != null || _fast) _gen++;
             target = null;
             _startType = OrderType.dineIn;
             _fast = false;
+            _billOnly = false;
           }
           tab = v;
         });
@@ -288,6 +347,7 @@ class _PosShellState extends State<PosShell> {
           Hotkey(SingleActivator(digitKeys[i], control: true), () => go(i)),
         ],
         Hotkey(const SingleActivator(LogicalKeyboardKey.keyB, alt: true), fastBilling),
+        Hotkey(const SingleActivator(LogicalKeyboardKey.keyN, alt: true), billOnly),
         Hotkey(const SingleActivator(LogicalKeyboardKey.comma, control: true), settings),
         Hotkey(const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true), () => showPrinterStatus(context)),
         Hotkey(const SingleActivator(LogicalKeyboardKey.f12), () => showShortcutHelp(context)),
@@ -361,6 +421,8 @@ class _PosShellState extends State<PosShell> {
               ),
               const SizedBox(width: 12),
               Btn('Fast billing', icon: Icons.bolt, height: 40, bg: C.amber, fg: C.amberInk, onTap: fastBilling),
+              const SizedBox(width: 8),
+              Btn.outline('Bill only', icon: Icons.receipt_long_outlined, height: 40, onTap: billOnly),
               const SizedBox(width: 12),
               const PrinterStatusChip(),
               const SizedBox(width: 12),
@@ -391,6 +453,9 @@ class _PosShellState extends State<PosShell> {
             ]),
             const SizedBox(height: 18),
             for (final w in s.webOrders) _webOrder(s, w),
+            for (final r in held.take(3)) _kotRequest(s, r),
+            if (held.length > 3)
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('${held.length - 3} more captain orders waiting', style: ts(14, w: w5))),
             for (final r in s.billRequests) _billRequest(s, r),
             // Newest two in full; the rest fold into "Clear all" so the screen stays usable.
             for (final (i, n) in served.reversed.take(2).indexed) _served(s, n, clearAll: i == 1 && served.length > 2 ? served.length : 0),

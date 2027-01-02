@@ -142,6 +142,7 @@ const shortcutHelp = <(String, List<(String, String)>)>[
     [
       ('F1 – F5', 'New order · Tables · Orders · Payments · Kitchen'),
       ('Ctrl + 1 – 5', 'Same as F1 – F5'),
+      ('Alt + N', 'Bill only, no KOT'),
       ('Ctrl + ,', 'Settings'),
       ('Ctrl + Shift + P', 'Printer status'),
       ('F12  or  ?', 'This list of shortcuts'),

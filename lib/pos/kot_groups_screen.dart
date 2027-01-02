@@ -85,6 +85,10 @@ class _KotGroupsScreenState extends State<KotGroupsScreen> {
                       _warn('The menu has no KOT groups. Create them in the backoffice (kot_groups), assign products, then Sync menu.'),
                       const SizedBox(height: 14),
                     ],
+                    if (s.kotGroups.isNotEmpty && _missing(s).isNotEmpty) ...[
+                      _missingPanel(_missing(s)),
+                      const SizedBox(height: 14),
+                    ],
                     for (final r in rows) ...[_group(s, r.$1, r.$2, r.$3), const SizedBox(height: 12)],
                     if (s.printers.isNotEmpty && s.kotGroups.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -99,6 +103,44 @@ class _KotGroupsScreenState extends State<KotGroupsScreen> {
       ),
     );
   }
+
+  /// Items (or single sizes) that reach no KOT group, including ones pointing at a group that's gone.
+  List<String> _missing(Store s) {
+    final known = {for (final g in s.kotGroups) g.id};
+    bool lost(String? id) => id == null || !known.contains(id);
+    final out = <String>[];
+    for (final m in s.menuAz) {
+      if (m.variants.isEmpty) {
+        if (lost(m.kotGroup)) out.add(m.name);
+        continue;
+      }
+      final sizes = [for (final v in m.variants) if (lost(v.kotGroup ?? m.kotGroup)) v.name];
+      if (sizes.length == m.variants.length) {
+        out.add(m.name);
+      } else {
+        out.addAll([for (final v in sizes) '${m.name} · $v']);
+      }
+    }
+    return out;
+  }
+
+  Widget _missingPanel(List<String> names) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: C.redTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.red)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.warning_amber_rounded, color: C.redInk, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Text('${names.length} ${names.length == 1 ? 'item is' : 'items are'} not in a KOT group',
+                    style: ts(15, w: w6, c: C.redInk))),
+          ]),
+          const SizedBox(height: 4),
+          Text('Give them a group in the menu editor so they reach the right kitchen section.', style: ts(13, c: C.redInk, h: 1.4)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final n in names) Pill(n, bg: Colors.white, size: 12)]),
+        ]),
+      );
 
   Widget _warn(String t) => Container(
         padding: const EdgeInsets.all(14),

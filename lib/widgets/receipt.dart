@@ -303,11 +303,11 @@ class ReceiptView extends StatelessWidget {
             child: Container(
                 color: const Color(0xFF111111),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Text(_banner, style: _m(15, FontWeight.w700, Colors.white)))),
+                child: Text(_banner, textAlign: TextAlign.center, style: _m(22, FontWeight.w700, Colors.white)))),
       ],
       const _Dash(),
       _kv(_d(d.at), _t(d.at)),
-      if (!l.kotShowBanner) Text(_typeLine, style: _m(12, FontWeight.w700)),
+      if (!l.kotShowBanner) Text(_typeLine, style: _m(20, FontWeight.w700)),
       if (server.isNotEmpty || pax.isNotEmpty) _kv(server, pax),
       if (l.kotShowCustomer && d.customer.isNotEmpty && d.type != OrderType.dineIn) Text('Customer: ${d.customer}', style: _m(12)),
       if (d.reprint) _c('*** REPRINT ***', _m(12, FontWeight.w700)),
@@ -596,10 +596,20 @@ Future<List<int>> receiptBytes(ReceiptData d, {PrintLayout? layout}) async {
         c(_ascii('Also: ${d.others.map((x) => x.toUpperCase()).join(', ')}'), b);
       }
       if (alert.isNotEmpty) c('*** $alert ***', esc.PrintTextStyle(bold: true, reverse: true, height: esc.TextSize.size2));
-      if (l.kotShowBanner) c(where, esc.PrintTextStyle(bold: true, reverse: true, height: esc.TextSize.size2));
+      // The table / order number is double width as well as height: tall-only letters are too cramped to read.
+      const plate = esc.PrintTextStyle(bold: true, reverse: true, height: esc.TextSize.size2, width: esc.TextSize.size2);
+      if (l.kotShowBanner) {
+        for (final x in wrap(_ascii(where), width(plate))) {
+          c(x, plate);
+        }
+      }
       t.text(dash);
       kv(_d(d.at), _t(d.at));
-      if (!l.kotShowBanner) t.text(_ascii(where), style: b);
+      if (!l.kotShowBanner) {
+        for (final x in wrap(_ascii(where), width(big))) {
+          t.text(x, style: big);
+        }
+      }
       if (server.isNotEmpty || pax.isNotEmpty) kv(server, pax);
       if (l.kotShowCustomer && d.customer.isNotEmpty && d.type != OrderType.dineIn) t.text(_ascii('Customer: ${d.customer}'));
       if (d.reprint) c('*** REPRINT ***', b);

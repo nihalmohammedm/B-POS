@@ -1285,34 +1285,38 @@ class _CaptainOrderScreenState extends State<CaptainOrderScreen> {
                     const SizedBox(height: 16),
                     const Label('Size'),
                     const SizedBox(height: 8),
-                    Row(children: [
-                      for (var i = 0; i < m.variants.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        Expanded(
-                          child: Material(
-                            color: variant == m.variants[i].name ? Colors.white : C.soft2,
-                            borderRadius: BorderRadius.circular(16),
-                            child: InkWell(
+                    // Two to a row, however many sizes: one shared row squeezed names into nothing.
+                    LayoutBuilder(builder: (_, cons) {
+                      final w = (cons.maxWidth - 8) / 2;
+                      return Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final v in m.variants)
+                          SizedBox(
+                            width: w,
+                            child: Material(
+                              color: variant == v.name ? Colors.white : C.soft2,
                               borderRadius: BorderRadius.circular(16),
-                              onTap: () => set(() => variant = m.variants[i].name),
-                              child: Container(
-                                height: 64,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                        color: variant == m.variants[i].name ? C.ink : C.line,
-                                        width: variant == m.variants[i].name ? 2 : 1)),
-                                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                  Text(m.variants[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(15, w: w5)),
-                                  Text(inr(m.variants[i].price), style: ts(13, c: const Color(0xFF6B6B6B))),
-                                ]),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () => set(() => variant = v.name),
+                                child: Container(
+                                  constraints: const BoxConstraints(minHeight: 68),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                          color: variant == v.name ? C.ink : C.line, width: variant == v.name ? 2 : 1)),
+                                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                    Text(v.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: ts(15, w: w5)),
+                                    const SizedBox(height: 2),
+                                    Text(inr(v.price), style: ts(13, c: const Color(0xFF6B6B6B))),
+                                  ]),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ]),
+                      ]);
+                    }),
                   ],
                   if (m.addons.isNotEmpty) ...[
                     const SizedBox(height: 16),

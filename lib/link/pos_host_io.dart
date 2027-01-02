@@ -295,6 +295,25 @@ class PosHost {
         final t = table();
         if (!s.freeParty(t, party(t))) throw LinkRefused('This party has items · cancel them on the POS first');
         return {};
+      case 'moveParty':
+      case 'mergeParties':
+        final from = table();
+        final p = party(from);
+        final to = s.tables.where((x) => x.id == a['to']).firstOrNull ?? (throw LinkRefused('Table ${a['to']} is not on the POS'));
+        final label = s.partyLabel(from, p.key);
+        final String? error;
+        final String done;
+        if (name == 'moveParty') {
+          error = s.moveParty(from, p, to);
+          done = '${d.name} moved table $label to ${to.id}';
+        } else {
+          final into = s.party(to.id, a['into'] as String? ?? '') ?? (throw LinkRefused('That party is no longer seated at ${to.id}'));
+          done = '${d.name} merged table $label into ${s.partyLabel(to, into.key)}';
+          error = s.mergeParties(from, p, to, into);
+        }
+        if (error != null) throw LinkRefused(error);
+        s.notice(done);
+        return {};
       case 'sendKot':
         return _sendKot(d, a);
       case 'cancelItem':

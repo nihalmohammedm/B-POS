@@ -356,6 +356,10 @@ class MenuAdminApi {
   Future<void> deactivateAddonGroup(String id) =>
       _patch('modifier_groups', {'id': 'eq.$id', 'outlet_id': 'eq.$outletId'}, {'is_active': false});
 
+  /// Puts one reusable group on an item, or takes it off, leaving the rest of the item alone.
+  Future<void> setGroupLink(String productId, String groupId, bool on) =>
+      _syncGroupLinks(productId, on ? {groupId} : const {}, on ? const {} : {groupId});
+
   /// Links the item to the reusable groups in [want] and unlinks those in [before] that were dropped.
   Future<void> _syncGroupLinks(String productId, Set<String> want, Set<String> before) async {
     if (want.length == before.length && want.containsAll(before)) return;

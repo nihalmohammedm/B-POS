@@ -698,6 +698,31 @@ class Store extends ChangeNotifier {
     return saved;
   }
 
+  /// Makes [itemIds] the items offering the group, changing only those that differ. Items saved before
+  /// a failure stay saved, here and in the backoffice.
+  Future<void> setGroupItems(String groupId, Set<String> itemIds) async {
+    final changed = [
+      for (final m in menu)
+        if (m.addonGroupIds.contains(groupId) != itemIds.contains(m.id)) m.id
+    ];
+    if (changed.isEmpty) return;
+    final api = await _menuAdmin();
+    try {
+      for (final id in changed) {
+        final on = itemIds.contains(id);
+        await api.setGroupLink(id, groupId, on);
+        final i = menu.indexWhere((m) => m.id == id);
+        if (i < 0) continue;
+        final m = menu[i];
+        final ids = on ? {...m.addonGroupIds, groupId} : m.addonGroupIds.difference({groupId});
+        menu[i] = m.withAddons(addonsFor(m, ids), ids);
+      }
+    } finally {
+      await _saveMenu();
+      notifyListeners();
+    }
+  }
+
   Future<void> removeAddonGroup(String id) async {
     await (await _menuAdmin()).deactivateAddonGroup(id);
     addonGroups = [for (final g in addonGroups) if (g.id != id) g];

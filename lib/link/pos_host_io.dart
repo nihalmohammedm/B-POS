@@ -128,11 +128,14 @@ class PosHost {
   static Future<List<String>> localAddresses() async {
     try {
       final ifs = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
-      return [
+      final all = [
         for (final i in ifs)
           for (final a in i.addresses)
             if (!a.isLoopback && !a.address.startsWith('169.254.')) a.address
       ];
+      // Wi-Fi addresses first: the pairing screen shows the first one, and a VPN's isn't reachable.
+      final lan = RegExp(r'^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)');
+      return [...all.where(lan.hasMatch), ...all.where((a) => !lan.hasMatch(a))];
     } catch (_) {
       return const [];
     }

@@ -29,7 +29,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Used to discover and connect to Bluetooth receipt/KOT printers.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Used to discover network (LAN) receipt/KOT printers.</string>
+	<string>Used to reach the main POS and LAN receipt/KOT printers on this Wi-Fi.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

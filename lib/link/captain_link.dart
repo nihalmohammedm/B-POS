@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -332,6 +333,7 @@ class CaptainLink extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Opens the socket, sends [hello], and returns the POS's first reply.
   Future<Map<String, dynamic>> _open(String h, int p, Map<String, dynamic> hello) async {
+    await _stayOnWifi();
     final ch = WebSocketChannel.connect(Uri.parse('ws://$h:$p/ws'));
     await ch.ready.timeout(const Duration(seconds: 4));
     _ch = ch;
@@ -339,6 +341,15 @@ class CaptainLink extends ChangeNotifier with WidgetsBindingObserver {
     _sub = ch.stream.listen(_onMessage, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
     ch.sink.add(jsonEncode(hello));
     return _handshake!.future.timeout(const Duration(seconds: 5));
+  }
+
+  /// Android only: see MainActivity.bindToWifi. Without it a Wi-Fi with no internet is skipped
+  /// in favour of mobile data, and the POS looks unreachable.
+  Future<void> _stayOnWifi() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await const MethodChannel('bpos/net').invokeMethod<void>('bindWifi');
+    } catch (_) {} // tests, or an older install: connect on the default network
   }
 
   DateTime _lastRx = DateTime.now();
@@ -459,6 +470,11 @@ String _why(Object e) {
   if (s.contains('Cleartext') || s.contains('CLEARTEXT')) return 'phone is blocking the local connection';
   if (s.contains('refused')) return 'POS app is not open';
   if (s.contains('TimeoutException') || s.contains('timed out')) return 'no answer, check both are on the same Wi-Fi';
-  if (s.contains('No route') || s.contains('unreachable')) return 'not on the same Wi-Fi';
+  if (s.contains('No route') || s.contains('unreachable')) {
+    // iOS reports a refused Local Network permission this way too.
+    return !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+        ? 'not on the same Wi-Fi, or Local Network is off for this app in iPhone Settings'
+        : 'not on the same Wi-Fi';
+  }
   return 'no answer';
 }
